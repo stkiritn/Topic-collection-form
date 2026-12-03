@@ -18,7 +18,7 @@ app.use(session({
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    maxAge: 1000 * 60 * 60 * 24 // 24時間
+    maxAge: 1000 * 60 * 60 * 72 // 24時間
   }
 }));
 
