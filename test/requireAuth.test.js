@@ -55,7 +55,7 @@ test('allows a session authenticated by the login route', (t) => {
 test('returns 401 for an unauthenticated API request', () => {
 	const response = createResponse();
 
-	requireAuth({ session: {}, path: '/api/secret-data' }, response, () => {});
+	requireAuth({ session: {}, originalUrl: '/api/secret-data', path: '/' }, response, () => {});
 
 	assert.equal(response.statusCode, 401);
 	assert.ok(response.body.error);

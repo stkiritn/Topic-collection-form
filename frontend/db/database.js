@@ -17,9 +17,6 @@ function createDatabase(databasePath = DEFAULT_DATABASE_PATH) {
 	const insertTopic = database.prepare(
 		'INSERT INTO topics (author_name, content) VALUES (?, ?)'
 	);
-	const getTopicById = database.prepare(
-		'SELECT id, author_name AS authorName, content, created_at AS createdAt FROM topics WHERE id = ?'
-	);
 	const getAllTopics = database.prepare(
 		'SELECT id, author_name AS authorName, content, created_at AS createdAt FROM topics ORDER BY id DESC'
 	);
@@ -27,7 +24,7 @@ function createDatabase(databasePath = DEFAULT_DATABASE_PATH) {
 	return {
 		saveTopic(authorName, content) {
 			const result = insertTopic.run(authorName, content);
-			return getTopicById.get(Number(result.lastInsertRowid));
+			return { id: Number(result.lastInsertRowid), authorName, content };
 		},
 		getTopics() {
 			return getAllTopics.all();

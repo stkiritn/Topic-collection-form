@@ -17,6 +17,7 @@ if (typeof document !== 'undefined') {
 		const status = document.getElementById('topic-status');
 		const topicList = document.getElementById('topic-list');
 		const submitButton = form.querySelector('button[type="submit"]');
+		let latestLoadId = 0;
 
 		function showStatus(message, kind) {
 			status.textContent = message;
@@ -24,8 +25,10 @@ if (typeof document !== 'undefined') {
 		}
 
 		async function loadTopics() {
+			const loadId = ++latestLoadId;
 			const response = await fetch('/api/topics');
 			const payload = await response.json().catch(() => ({}));
+			if (loadId !== latestLoadId) return;
 			if (!response.ok) {
 				throw new Error(payload.error || 'トピックを読み込めませんでした。');
 			}
@@ -57,6 +60,7 @@ if (typeof document !== 'undefined') {
 			event.preventDefault();
 			showStatus('', '');
 			submitButton.disabled = true;
+			const submittedContent = form.elements.content.value;
 
 			try {
 				const response = await fetch('/api/topics', {
@@ -64,7 +68,7 @@ if (typeof document !== 'undefined') {
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
 						authorName: form.elements.authorName.value,
-						content: form.elements.content.value
+						content: submittedContent
 					})
 				});
 				const payload = await response.json().catch(() => ({}));
@@ -72,7 +76,9 @@ if (typeof document !== 'undefined') {
 					throw new Error(payload.error || '投稿を保存できませんでした。');
 				}
 
-				form.elements.content.value = '';
+				if (form.elements.content.value === submittedContent) {
+					form.elements.content.value = '';
+				}
 				try {
 					await loadTopics();
 					showStatus('投稿を保存しました。', 'success');
@@ -80,7 +86,10 @@ if (typeof document !== 'undefined') {
 					showStatus('投稿は保存されましたが、一覧を更新できませんでした。ページを再読み込みしてください。', 'error');
 				}
 			} catch (error) {
-				showStatus(error.message || '通信に失敗しました。時間をおいて再度お試しください。', 'error');
+				const message = error instanceof TypeError
+					? '通信が切れたため送信結果を確認できません。保存済みの可能性があります。投稿一覧を確認してください。'
+					: error.message || '送信に失敗しました。入力内容を確認してください。';
+				showStatus(message, 'error');
 			} finally {
 				submitButton.disabled = false;
 			}

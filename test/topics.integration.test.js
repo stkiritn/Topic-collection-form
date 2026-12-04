@@ -61,6 +61,9 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 
 	const baseUrl = `http://127.0.0.1:${port}`;
 	await waitForServer(child, `${baseUrl}/`, () => output);
+	const unauthenticatedTopics = await fetch(`${baseUrl}/api/topics`);
+	assert.equal(unauthenticatedTopics.status, 401);
+	assert.match((await unauthenticatedTopics.json()).error, /認証/);
 
 	const login = await fetch(`${baseUrl}/login`, {
 		method: 'POST',
