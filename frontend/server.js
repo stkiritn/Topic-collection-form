@@ -7,6 +7,7 @@ const requireAuth = require('./middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
 const { getCurrentAuthVersion } = require('./middleware/authVersion');
 const topicRoutes = require('./routes/postRoutes');
+const topicStore = require('./db');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -121,4 +122,5 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 // app.use('/api/posts', requireAuth, postRoutes);
 
 const port = Number(process.env.PORT || 3000);
+topicStore.initialize();
 app.listen(port, () => console.log(`Server running on http://localhost:${port}`));

@@ -8,6 +8,9 @@ function getDatabase() {
 }
 
 module.exports = {
+	initialize() {
+		getDatabase();
+	},
 	saveTopic(authorName, content) {
 		return getDatabase().saveTopic(authorName, content);
 	},
