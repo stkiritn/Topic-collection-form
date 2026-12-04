@@ -6,6 +6,7 @@ const session = require('express-session');
 const requireAuth = require('./middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
 const { getCurrentAuthVersion } = require('./middleware/authVersion');
+const topicRoutes = require('./routes/postRoutes');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -49,6 +50,7 @@ app.use(session({
 
 // 1. 公開フォルダ（index.html, css, js など）の静的配信
 app.use(express.static(path.join(__dirname, 'src')));
+app.use('/api/topics', requireAuth, topicRoutes);
 
 // ③ パスワード照合関数（タイミング攻撃対策）
 function verifyPassword(input, expected) {
@@ -118,4 +120,5 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 // const postRoutes = require('./routes/postRoutes');
 // app.use('/api/posts', requireAuth, postRoutes);
 
-app.listen(3000, () => console.log('Server running on http://localhost:3000'));
+const port = Number(process.env.PORT || 3000);
+app.listen(port, () => console.log(`Server running on http://localhost:${port}`));

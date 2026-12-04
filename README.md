@@ -21,3 +21,14 @@ The session stores a version derived from `APP_PASSWORD` and `SESSION_SECRET`.
 For password rotation, update the value on every worker and remove all old
 workers from service; workers with the new value reject previously issued
 sessions. Restarting all workers also clears the current in-memory sessions.
+
+## Shared topics
+
+The protected display page posts topics to `POST /api/topics` and loads the
+shared list from `GET /api/topics`. Each record stores an author name and topic
+text in `frontend/db/app.sqlite`. The author name starts as `匿名`; names are
+limited to 50 characters and topic text to 500. Blank values are rejected.
+The page shuffles the loaded list before rendering it, while the database keeps
+the saved records for later page loads. SQLite is provided by Node.js, so the
+runtime must be Node.js 22.13.0 or newer. Set `TOPIC_DATABASE_PATH` to use a
+different database file and `PORT` to change the HTTP listener port.

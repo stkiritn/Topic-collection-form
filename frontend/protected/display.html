@@ -3,27 +3,30 @@
 	<head>
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
-		<title>入力ホーム</title>
+		<title>トピック投稿</title>
 	</head>
-
 	<body>
-		<header></header>
 		<main>
-			<!--通知表示-->
-			<div id="notice" class="notice"></div>
-			<!--投稿フォーム-->
-			<form method="post" id="form">
-				<label>ハンドルネームを入力してください</label>
-				<input type="text" name="memberName" id="memberId">
-				<label for="content">内容入力してください</label>
-				<input type="text"
-				       id="content"
-				       name="content"
-				       value="匿名"
-				       placeholder="匿名"
-				>
-				<button type="submit" id="material_submit">送信</button>
+			<h1>トピック投稿</h1>
+			<section aria-labelledby="topic-form-title">
+				<h2 id="topic-form-title">トピックを送信</h2>
+				<form id="topic-form">
+					<label for="author-name">投稿者名</label>
+					<input id="author-name" name="authorName" type="text" value="匿名" maxlength="50" required>
+					<label for="topic-content">トピック</label>
+					<textarea id="topic-content" name="content" rows="4" maxlength="500" required></textarea>
+					<button type="submit">送信</button>
+				</form>
+				<p id="topic-status" role="status" aria-live="polite"></p>
+			</section>
+			<section aria-labelledby="topics-title">
+				<h2 id="topics-title">みんなのトピック</h2>
+				<ul id="topic-list"></ul>
+			</section>
+			<form action="/logout" method="post">
+				<button type="submit">ログアウト</button>
 			</form>
 		</main>
+		<script src="/js/display.js" defer></script>
 	</body>
 </html>
