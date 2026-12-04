@@ -78,7 +78,9 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 
 	const page = await fetch(`${baseUrl}/display`, { headers: { Cookie: sessionCookie } });
 	assert.equal(page.status, 200);
-	assert.match(await page.text(), /topic-form/);
+	const pageHtml = await page.text();
+	assert.match(pageHtml, /topic-form/);
+	assert.match(pageHtml, /<form id="topic-form" method="post" action="\/api\/topics">/);
 
 	const saved = await fetch(`${baseUrl}/api/topics`, {
 		method: 'POST',

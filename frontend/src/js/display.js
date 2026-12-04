@@ -26,8 +26,15 @@ if (typeof document !== 'undefined') {
 
 		async function loadTopics() {
 			const loadId = ++latestLoadId;
-			const response = await fetch('/api/topics');
-			const payload = await response.json().catch(() => ({}));
+			let response;
+			let payload;
+			try {
+				response = await fetch('/api/topics');
+				payload = await response.json().catch(() => ({}));
+			} catch (error) {
+				if (loadId !== latestLoadId) return;
+				throw error;
+			}
 			if (loadId !== latestLoadId) return;
 			if (!response.ok) {
 				throw new Error(payload.error || 'トピックを読み込めませんでした。');

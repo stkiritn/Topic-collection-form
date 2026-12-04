@@ -30,5 +30,7 @@ text in `frontend/db/app.sqlite`. The author name starts as `匿名`; names are
 limited to 50 characters and topic text to 500. Blank values are rejected.
 The page shuffles the loaded list before rendering it, while the database keeps
 the saved records for later page loads. SQLite is provided by Node.js, so the
-runtime must be Node.js 22.13.0 or newer. Set `TOPIC_DATABASE_PATH` to use a
-different database file and `PORT` to change the HTTP listener port.
+runtime must be Node.js 22.13.0 or newer. Development uses the ignored local
+file `frontend/db/app.sqlite`; production must set `TOPIC_DATABASE_PATH` to a
+database file on persistent storage. The database file is excluded from Git.
+Set `PORT` to change the HTTP listener port.

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -72,6 +73,38 @@ test('saves author and topic in SQLite and keeps them after reopening the databa
 		listResponse.body.topics.map(({ authorName, content }) => ({ authorName, content })),
 		[{ authorName: '匿名', content: '保存される話題' }]
 	);
+});
+
+test('closes a SQLite handle when schema initialization fails', (t) => {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'topic-invalid-schema-'));
+	const databasePath = path.join(directory, 'topics.sqlite');
+	const brokenSchema = new DatabaseSync(databasePath);
+	brokenSchema.exec('CREATE TABLE topics (id INTEGER PRIMARY KEY)');
+	brokenSchema.close();
+	t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+	assert.throws(() => createDatabase(databasePath), /author_name|no column/i);
+	const reopened = new DatabaseSync(databasePath);
+	reopened.close();
+});
+
+test('production topic storage configuration is validated only when the store is used', (t) => {
+	const previousNodeEnv = process.env.NODE_ENV;
+	const previousDatabasePath = process.env.TOPIC_DATABASE_PATH;
+	const storeModulePath = require.resolve('../frontend/db');
+	process.env.NODE_ENV = 'production';
+	delete process.env.TOPIC_DATABASE_PATH;
+	delete require.cache[storeModulePath];
+	t.after(() => {
+		if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+		else process.env.NODE_ENV = previousNodeEnv;
+		if (previousDatabasePath === undefined) delete process.env.TOPIC_DATABASE_PATH;
+		else process.env.TOPIC_DATABASE_PATH = previousDatabasePath;
+		delete require.cache[storeModulePath];
+	});
+
+	const store = require('../frontend/db');
+	assert.throws(() => store.getTopics(), /TOPIC_DATABASE_PATH/);
 });
 
 function databaseController(store) {

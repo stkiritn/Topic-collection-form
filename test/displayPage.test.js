@@ -6,8 +6,12 @@ const test = require('node:test');
 
 function deferred() {
 	let resolve;
-	const promise = new Promise((done) => { resolve = done; });
-	return { promise, resolve };
+	let reject;
+	const promise = new Promise((done, fail) => {
+		resolve = done;
+		reject = fail;
+	});
+	return { promise, resolve, reject };
 }
 
 function response(payload, status = 200) {
@@ -73,4 +77,45 @@ test('keeps a newer draft and list when the initial topic load finishes late', a
 	initialLoad.resolve(response({ topics: [{ authorName: '別の人', content: '古い一覧' }] }));
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(elements['topic-list'].children.map((item) => item.children[1].textContent), ['送信した話題']);
+});
+
+test('ignores a rejected initial load after a newer refresh succeeds', async () => {
+	const initialLoad = deferred();
+	const form = element();
+	form.elements = {
+		authorName: { value: '花子' },
+		content: { value: '投稿' }
+	};
+	const submitButton = element();
+	const elements = {
+		'topic-form': form,
+		'topic-status': element(),
+		'topic-list': element()
+	};
+	let submitHandler;
+	form.querySelector = () => submitButton;
+	form.addEventListener = (_eventName, handler) => { submitHandler = handler; };
+	const document = {
+		getElementById(id) { return elements[id]; },
+		createElement() { return element(); }
+	};
+	let topicListRequests = 0;
+	const fetch = (_url, options = {}) => {
+		if (options.method === 'POST') {
+			return Promise.resolve(response({ topic: JSON.parse(options.body) }, 201));
+		}
+		topicListRequests += 1;
+		if (topicListRequests === 1) return initialLoad.promise;
+		return Promise.resolve(response({ topics: [{ authorName: '花子', content: '投稿' }] }));
+	};
+	const script = fs.readFileSync(path.join(__dirname, '../frontend/src/js/display.js'), 'utf8');
+	new vm.Script(script).runInNewContext({ document, fetch });
+
+	await submitHandler({ preventDefault() {} });
+	assert.equal(elements['topic-status'].textContent, '投稿を保存しました。');
+	initialLoad.reject(new TypeError('late network failure'));
+	await new Promise((resolve) => setImmediate(resolve));
+
+	assert.equal(elements['topic-status'].textContent, '投稿を保存しました。');
+	assert.deepEqual(elements['topic-list'].children.map((item) => item.children[1].textContent), ['投稿']);
 });

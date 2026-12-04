@@ -10,7 +10,7 @@
 			<h1>トピック投稿</h1>
 			<section aria-labelledby="topic-form-title">
 				<h2 id="topic-form-title">トピックを送信</h2>
-				<form id="topic-form">
+				<form id="topic-form" method="post" action="/api/topics">
 					<label for="author-name">投稿者名</label>
 					<input id="author-name" name="authorName" type="text" value="匿名" maxlength="50" required>
 					<label for="topic-content">トピック</label>
