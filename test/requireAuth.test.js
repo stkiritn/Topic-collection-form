@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const requireAuth = require('../frontend/middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('../frontend/middleware/loginAttemptLimiter');
+const { createAuthVersion } = require('../frontend/middleware/authVersion');
 
 function createResponse() {
 	return {
@@ -23,11 +24,28 @@ function createResponse() {
 	};
 }
 
-test('allows a session authenticated by the login route', () => {
+test('allows a session authenticated by the login route', (t) => {
+	const previousPassword = process.env.APP_PASSWORD;
+	const previousSessionSecret = process.env.SESSION_SECRET;
+	process.env.APP_PASSWORD = 'test-password';
+	process.env.SESSION_SECRET = 'test-session-secret';
+	t.after(() => {
+		if (previousPassword === undefined) delete process.env.APP_PASSWORD;
+		else process.env.APP_PASSWORD = previousPassword;
+		if (previousSessionSecret === undefined) delete process.env.SESSION_SECRET;
+		else process.env.SESSION_SECRET = previousSessionSecret;
+	});
+
 	const response = createResponse();
 	let nextCalled = false;
 
-	requireAuth({ session: { authenticated: true }, path: '/display' }, response, () => {
+	requireAuth({
+		session: {
+			authenticated: true,
+			authVersion: createAuthVersion(process.env.APP_PASSWORD, process.env.SESSION_SECRET)
+		},
+		path: '/display'
+	}, response, () => {
 		nextCalled = true;
 	});
 
@@ -47,6 +65,39 @@ test('redirects an unauthenticated page request to the login page', () => {
 	const response = createResponse();
 
 	requireAuth({ session: {}, path: '/display' }, response, () => {});
+
+	assert.equal(response.redirectPath, '/');
+});
+
+test('does not clear a cookie for an unauthenticated logout request', () => {
+	const response = createResponse();
+
+	requireAuth({ session: {}, path: '/logout' }, response, () => {
+		assert.fail('unauthenticated logout must not reach the route handler');
+	});
+
+	assert.equal(response.redirectPath, '/');
+});
+
+test('denies existing sessions when the password changes', (t) => {
+	const previousPassword = process.env.APP_PASSWORD;
+	const previousSessionSecret = process.env.SESSION_SECRET;
+	process.env.APP_PASSWORD = 'new-password';
+	process.env.SESSION_SECRET = 'session-secret';
+	t.after(() => {
+		if (previousPassword === undefined) delete process.env.APP_PASSWORD;
+		else process.env.APP_PASSWORD = previousPassword;
+		if (previousSessionSecret === undefined) delete process.env.SESSION_SECRET;
+		else process.env.SESSION_SECRET = previousSessionSecret;
+	});
+
+	const response = createResponse();
+	const previousAuthVersion = createAuthVersion('old-password', 'session-secret');
+
+	requireAuth({
+		session: { authenticated: true, authVersion: previousAuthVersion },
+		path: '/display'
+	}, response, () => assert.fail('session from before password rotation must be denied'));
 
 	assert.equal(response.redirectPath, '/');
 });

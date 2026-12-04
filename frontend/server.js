@@ -5,16 +5,18 @@ const crypto = require('crypto');
 const session = require('express-session');
 const requireAuth = require('./middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
+const { getCurrentAuthVersion } = require('./middleware/authVersion');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
-const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
-  ? 1
-  : Number(process.env.TRUST_PROXY_HOPS);
-if (isProduction && (!Number.isInteger(trustProxyHops) || trustProxyHops < 0)) {
-  throw new Error('TRUST_PROXY_HOPS must be a non-negative integer');
+const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS || '')
+  .split(',')
+  .map((ip) => ip.trim())
+  .filter(Boolean);
+if (isProduction && trustedProxyIps.length === 0) {
+  throw new Error('TRUSTED_PROXY_IPS must list the trusted TLS proxy IPs or CIDRs in production');
 }
-app.set('trust proxy', isProduction ? trustProxyHops : false);
+app.set('trust proxy', isProduction ? trustedProxyIps : false);
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
@@ -62,6 +64,7 @@ app.post('/login', (req, res) => {
     req.session.regenerate((err) => {
       if (err) return res.status(500).send('サーバーエラー');
       req.session.authenticated = true; // requireAuth.js と名前を揃える
+      req.session.authVersion = getCurrentAuthVersion();
       return res.redirect('/display');  // 専用ページへ遷移
     });
   } else {
@@ -77,9 +80,14 @@ app.post('/login', (req, res) => {
 });
 
 // ログアウト処理
-app.post('/logout', (req, res) => {
-  req.session.destroy(() => {
-    res.clearCookie('connect.sid');
+app.post('/logout', requireAuth, (req, res) => {
+  req.session.destroy((err) => {
+    if (err) return res.status(500).send('サーバーエラー');
+    res.clearCookie('connect.sid', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction
+    });
     res.redirect('/');
   });
 });

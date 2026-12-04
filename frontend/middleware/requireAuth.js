@@ -1,6 +1,9 @@
+const { getCurrentAuthVersion } = require('./authVersion');
+
 function requireAuth(req, res, next){
     // ログイン成功時にセットしたセッションフラグを確認
-    if(req.session && req.session.authenticated){
+    const currentAuthVersion = getCurrentAuthVersion();
+    if(req.session && req.session.authenticated && currentAuthVersion && req.session.authVersion === currentAuthVersion){
         return next();
     }
 
