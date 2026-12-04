@@ -1,6 +1,6 @@
 function requireAuth(req, res, next){
     // ログイン成功時にセットしたセッションフラグを確認
-    if(req.session && req.session.isAuthenticated){
+    if(req.session && req.session.authenticated){
         return next();
     }
 
