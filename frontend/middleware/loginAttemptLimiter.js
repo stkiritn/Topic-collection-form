@@ -7,10 +7,10 @@ function createLoginAttemptLimiter({
 	now = Date.now
 } = {}) {
 	if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
-		throw new TypeError('maxAttempts must be a positive integer');
+		throw new TypeError('maxAttemptsは正の整数');
 	}
 	if (!Number.isFinite(lockoutMs) || lockoutMs < 1) {
-		throw new TypeError('lockoutMs must be a positive number');
+		throw new TypeError('lockoutMsは正の整数');
 	}
 
 	const attemptsByIp = new Map();

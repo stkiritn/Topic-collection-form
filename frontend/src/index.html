@@ -28,12 +28,20 @@
 				const submitButton = document.querySelector('button[type="submit"]');
 				password.disabled = true;
 				submitButton.disabled = true;
+
+				// URLからロック情報を削除
+				params.delete('locked');
+				params.delete('retryAfter');
+				const newUrl = new URL(window.location.href);
+				newUrl.search = params.toString();
+				window.history.replaceState({}, '', newUrl);
+
 				window.setTimeout(() => {
 					password.disabled = false;
 					submitButton.disabled = false;
 					document.getElementById('login-locked').hidden = true;
 				}, retryAfterSeconds * 1000);
-			}
+		}
 		</script>
 	</body>
 </html>
