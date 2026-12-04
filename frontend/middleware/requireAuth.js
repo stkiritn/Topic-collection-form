@@ -8,7 +8,8 @@ function requireAuth(req, res, next){
     }
 
     // APIリクエストの場合はリダイレクトではなく 401 エラーを返す
-    if(req.path.startsWith('/api/')){
+    const requestUrl = req.originalUrl || req.path || '';
+    if(requestUrl.startsWith('/api/')){
         return res.status(401).json({error: "認証が必要です"});
     }
 
