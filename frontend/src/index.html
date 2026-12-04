@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>ログイン</title>
+	</head>
+	<body>
+		<main>
+			<h1>ログイン</h1>
+			<p id="login-error" role="alert" hidden>パスワードが正しくありません。もう一度入力してください。</p>
+			<p id="login-locked" role="alert" hidden>ログイン試行が制限されています。解除までお待ちください。</p>
+			<form action="/login" method="post">
+				<label for="password">パスワード</label>
+				<input id="password" name="password" type="password" autocomplete="current-password" required>
+				<button type="submit">ログイン</button>
+			</form>
+		</main>
+		<script>
+			const params = new URLSearchParams(window.location.search);
+			if (params.get('error') === '1') {
+				document.getElementById('login-error').hidden = false;
+			}
+			if (params.has('locked') || params.has('retryAfter')) {
+				params.delete('locked');
+				params.delete('retryAfter');
+				const newUrl = new URL(window.location.href);
+				newUrl.search = params.toString();
+				window.history.replaceState({}, '', newUrl);
+			}
+
+			fetch('/api/login-status', { headers: { Accept: 'application/json' } })
+				.then((response) => response.ok ? response.json() : Promise.reject(new Error('status unavailable')))
+				.then(({ locked, retryAfterSeconds }) => {
+					if (!locked) return;
+					const lockMessage = document.getElementById('login-locked');
+					const waitSeconds = Math.min(Math.max(Number(retryAfterSeconds) || 1, 1), 1200);
+					const password = document.getElementById('password');
+					const submitButton = document.querySelector('button[type="submit"]');
+					lockMessage.hidden = false;
+					password.disabled = true;
+					submitButton.disabled = true;
+					window.setTimeout(() => {
+						password.disabled = false;
+						submitButton.disabled = false;
+						lockMessage.hidden = true;
+					}, waitSeconds * 1000);
+				})
+				.catch(() => {}); // サーバーでの認証拒否は常に有効
+		</script>
+	</body>
+</html>
