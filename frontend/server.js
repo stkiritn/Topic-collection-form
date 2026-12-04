@@ -22,6 +22,17 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
 const loginAttemptLimiter = createLoginAttemptLimiter();
+app.get('/api/login-status', (req, res) => {
+  const status = loginAttemptLimiter.getStatus(req.ip);
+  res.set('Cache-Control', 'no-store');
+  if (status.locked) {
+    res.set('Retry-After', String(Math.ceil(status.retryAfterMs / 1000)));
+  }
+  res.json({
+    locked: status.locked,
+    retryAfterSeconds: status.locked ? Math.ceil(status.retryAfterMs / 1000) : 0
+  });
+});
 
 // セッション設定
 app.use(session({
@@ -55,7 +66,7 @@ app.post('/login', (req, res) => {
   if (attemptStatus.locked) {
     const retryAfterSeconds = Math.ceil(attemptStatus.retryAfterMs / 1000);
     res.set('Retry-After', String(retryAfterSeconds));
-    return res.redirect(`/?locked=1&retryAfter=${retryAfterSeconds}`);
+    return res.redirect('/');
   }
 
   const { password } = req.body;
@@ -72,7 +83,7 @@ app.post('/login', (req, res) => {
     if (failureStatus.locked) {
       const retryAfterSeconds = Math.ceil(failureStatus.retryAfterMs / 1000);
       res.set('Retry-After', String(retryAfterSeconds));
-      return res.redirect(`/?locked=1&retryAfter=${retryAfterSeconds}`);
+      return res.redirect('/');
     }
     // 誤入力時はエラーパラメータ付きでログイン画面（index.html）へ戻す
     return res.redirect('/?error=1');

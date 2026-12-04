@@ -102,7 +102,7 @@ test('denies existing sessions when the password changes', (t) => {
 	assert.equal(response.redirectPath, '/');
 });
 
-test('locks an IP for 20 minutes after five incorrect attempts', () => {
+test('locks one client IP for 20 minutes after five incorrect attempts', () => {
 	let currentTime = 1_000;
 	const limiter = createLoginAttemptLimiter({ now: () => currentTime });
 
@@ -122,12 +122,12 @@ test('locks an IP for 20 minutes after five incorrect attempts', () => {
 	assert.equal(limiter.getStatus('192.0.2.1').locked, false);
 });
 
-test('tracks attempts per IP and clears the count after successful authentication', () => {
+test('uses a separate attempt budget for each IP and resets only the successful IP', () => {
 	const limiter = createLoginAttemptLimiter({ now: () => 1_000 });
 	limiter.recordFailure('192.0.2.1');
 
-	assert.equal(limiter.getStatus('192.0.2.2').attemptsRemaining, 5);
 	assert.equal(limiter.getStatus('192.0.2.1').attemptsRemaining, 4);
+	assert.equal(limiter.getStatus('192.0.2.2').attemptsRemaining, 5);
 	limiter.reset('192.0.2.1');
 	assert.equal(limiter.getStatus('192.0.2.1').attemptsRemaining, 5);
 });
