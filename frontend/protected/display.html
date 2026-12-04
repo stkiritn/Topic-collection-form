@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>入力ホーム</title>
+	</head>
+
+	<body>
+		<header></header>
+		<main>
+			<!--通知表示-->
+			<div id="notice" class="notice"></div>
+			<!--投稿フォーム-->
+			<form method="post" id="form">
+				<label>ハンドルネームを入力してください</label>
+				<input type="text" name="memberName" id="memberId">
+				<label for="content">内容入力してください</label>
+				<input type="text"
+				       id="content"
+				       name="content"
+				       value="匿名"
+				       placeholder="匿名"
+				>
+				<button type="submit" id="material_submit">送信</button>
+			</form>
+		</main>
+	</body>
+</html>
