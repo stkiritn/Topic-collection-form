@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const requireAuth = require('../frontend/middleware/requireAuth');
+const { createLoginAttemptLimiter } = require('../frontend/middleware/loginAttemptLimiter');
 
 function createResponse() {
 	return {
@@ -48,4 +49,34 @@ test('redirects an unauthenticated page request to the login page', () => {
 	requireAuth({ session: {}, path: '/display' }, response, () => {});
 
 	assert.equal(response.redirectPath, '/');
+});
+
+test('locks an IP for 20 minutes after five incorrect attempts', () => {
+	let currentTime = 1_000;
+	const limiter = createLoginAttemptLimiter({ now: () => currentTime });
+
+	for (let attempt = 1; attempt < 5; attempt += 1) {
+		const status = limiter.recordFailure('192.0.2.1');
+		assert.equal(status.locked, false);
+		assert.equal(status.attemptsRemaining, 5 - attempt);
+	}
+
+	const lockedStatus = limiter.recordFailure('192.0.2.1');
+	assert.equal(lockedStatus.locked, true);
+	assert.equal(lockedStatus.retryAfterMs, 20 * 60 * 1000);
+
+	currentTime += 20 * 60 * 1000 - 1;
+	assert.equal(limiter.getStatus('192.0.2.1').locked, true);
+	currentTime += 1;
+	assert.equal(limiter.getStatus('192.0.2.1').locked, false);
+});
+
+test('tracks attempts per IP and clears the count after successful authentication', () => {
+	const limiter = createLoginAttemptLimiter({ now: () => 1_000 });
+	limiter.recordFailure('192.0.2.1');
+
+	assert.equal(limiter.getStatus('192.0.2.2').attemptsRemaining, 5);
+	assert.equal(limiter.getStatus('192.0.2.1').attemptsRemaining, 4);
+	limiter.reset('192.0.2.1');
+	assert.equal(limiter.getStatus('192.0.2.1').attemptsRemaining, 5);
 });

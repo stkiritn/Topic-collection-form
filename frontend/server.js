@@ -4,10 +4,22 @@ const path = require('path');
 const crypto = require('crypto'); 
 const session = require('express-session');
 const requireAuth = require('./middleware/requireAuth');
+const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
 
 const app = express();
+const isProduction = process.env.NODE_ENV === 'production';
+const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
+  ? 1
+  : Number(process.env.TRUST_PROXY_HOPS);
+if (isProduction && (!Number.isInteger(trustProxyHops) || trustProxyHops < 0)) {
+  throw new Error('TRUST_PROXY_HOPS must be a non-negative integer');
+}
+app.set('trust proxy', isProduction ? trustProxyHops : false);
+
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
+
+const loginAttemptLimiter = createLoginAttemptLimiter();
 
 // セッション設定
 app.use(session({
@@ -17,7 +29,7 @@ app.use(session({
   cookie: {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isProduction,
     maxAge: 1000 * 60 * 60 * 72 // 24時間
   }
 }));
@@ -36,14 +48,29 @@ function verifyPassword(input, expected) {
 
 // ログイン処理（index.html のフォームから POST /login へ送信する想定）
 app.post('/login', (req, res) => {
+  const ip = req.ip;
+  const attemptStatus = loginAttemptLimiter.getStatus(ip);
+  if (attemptStatus.locked) {
+    const retryAfterSeconds = Math.ceil(attemptStatus.retryAfterMs / 1000);
+    res.set('Retry-After', String(retryAfterSeconds));
+    return res.redirect(`/?locked=1&retryAfter=${retryAfterSeconds}`);
+  }
+
   const { password } = req.body;
   if (verifyPassword(password, process.env.APP_PASSWORD)) {
+    loginAttemptLimiter.reset(ip);
     req.session.regenerate((err) => {
       if (err) return res.status(500).send('サーバーエラー');
       req.session.authenticated = true; // requireAuth.js と名前を揃える
       return res.redirect('/display');  // 専用ページへ遷移
     });
   } else {
+    const failureStatus = loginAttemptLimiter.recordFailure(ip);
+    if (failureStatus.locked) {
+      const retryAfterSeconds = Math.ceil(failureStatus.retryAfterMs / 1000);
+      res.set('Retry-After', String(retryAfterSeconds));
+      return res.redirect(`/?locked=1&retryAfter=${retryAfterSeconds}`);
+    }
     // 誤入力時はエラーパラメータ付きでログイン画面（index.html）へ戻す
     return res.redirect('/?error=1');
   }

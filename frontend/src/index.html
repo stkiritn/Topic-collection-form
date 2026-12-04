@@ -9,6 +9,7 @@
 		<main>
 			<h1>ログイン</h1>
 			<p id="login-error" role="alert" hidden>パスワードが正しくありません。もう一度入力してください。</p>
+			<p id="login-locked" role="alert" hidden>誤入力が5回に達したため、20分間ログインできません。</p>
 			<form action="/login" method="post">
 				<label for="password">パスワード</label>
 				<input id="password" name="password" type="password" autocomplete="current-password" required>
@@ -16,8 +17,22 @@
 			</form>
 		</main>
 		<script>
-			if (new URLSearchParams(window.location.search).get('error') === '1') {
+			const params = new URLSearchParams(window.location.search);
+			if (params.get('error') === '1') {
 				document.getElementById('login-error').hidden = false;
+			}
+			if (params.get('locked') === '1') {
+				document.getElementById('login-locked').hidden = false;
+				const retryAfterSeconds = Math.min(Math.max(Number(params.get('retryAfter')) || 1200, 1), 1200);
+				const password = document.getElementById('password');
+				const submitButton = document.querySelector('button[type="submit"]');
+				password.disabled = true;
+				submitButton.disabled = true;
+				window.setTimeout(() => {
+					password.disabled = false;
+					submitButton.disabled = false;
+					document.getElementById('login-locked').hidden = true;
+				}, retryAfterSeconds * 1000);
 			}
 		</script>
 	</body>
