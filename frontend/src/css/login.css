@@ -1,0 +1,14 @@
+body { display: grid; place-items: center; }
+main { width: min(100%, 440px); }
+main > h1 { margin-bottom: 22px; text-align: center; }
+main > form {
+  padding: clamp(24px, 7vw, 38px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+main > form label { margin-top: 8px; }
+main > form input { margin-bottom: 22px; }
+main > form button { width: 100%; }
+main > [role="alert"] { margin: 0 0 16px; }

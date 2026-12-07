@@ -45,7 +45,7 @@ app.use(session({
     httpOnly: true,
     sameSite: 'lax',
     secure: isProduction,
-    maxAge: 1000 * 60 * 60 * 72 // 24時間
+    maxAge: 1000 * 60 * 60 * 72 // 3日間
   }
 }));
 
