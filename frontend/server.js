@@ -75,6 +75,7 @@ app.post('/login', (req, res) => {
   const { password } = req.body;
   if (verifyPassword(password, process.env.APP_PASSWORD)) {
     loginAttemptLimiter.reset(ip);
+    // 攻撃を防ぐためのregenerate
     req.session.regenerate((err) => {
       if (err) return res.status(500).send('サーバーエラー');
       req.session.authenticated = true; // requireAuth.js と名前を揃える
