@@ -3,6 +3,8 @@
 	<head>
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<link rel="stylesheet" href="./css/base.css">
+		<link rel="stylesheet" href="./css/login.css">
 		<title>ログイン</title>
 	</head>
 	<body>
@@ -30,23 +32,23 @@
 			}
 
 			fetch('/api/login-status', { headers: { Accept: 'application/json' } })
-				.then((response) => response.ok ? response.json() : Promise.reject(new Error('status unavailable')))
-				.then(({ locked, retryAfterSeconds }) => {
-					if (!locked) return;
-					const lockMessage = document.getElementById('login-locked');
-					const waitSeconds = Math.min(Math.max(Number(retryAfterSeconds) || 1, 1), 1200);
-					const password = document.getElementById('password');
-					const submitButton = document.querySelector('button[type="submit"]');
-					lockMessage.hidden = false;
-					password.disabled = true;
-					submitButton.disabled = true;
-					window.setTimeout(() => {
-						password.disabled = false;
-						submitButton.disabled = false;
-						lockMessage.hidden = true;
-					}, waitSeconds * 1000);
-				})
-				.catch(() => {}); // サーバーでの認証拒否は常に有効
+			.then((response) => response.ok ? response.json() : Promise.reject(new Error('status unavailable')))
+			.then(({ locked, retryAfterSeconds }) => {
+				if (!locked) return;
+				const lockMessage = document.getElementById('login-locked');
+				const waitSeconds = Math.min(Math.max(Number(retryAfterSeconds) || 1, 1), 1200);
+				const password = document.getElementById('password');
+				const submitButton = document.querySelector('button[type="submit"]');
+				lockMessage.hidden = false;
+				password.disabled = true;
+				submitButton.disabled = true;
+				window.setTimeout(() => {
+					password.disabled = false;
+					submitButton.disabled = false;
+					lockMessage.hidden = true;
+				}, waitSeconds * 1000);
+		})
+	.catch(() => {}); // サーバーでの認証拒否は常に有効
 		</script>
 	</body>
 </html>

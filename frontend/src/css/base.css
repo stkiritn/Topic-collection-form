@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light;
+  font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  color: #20302c;
+  background: #f4f7f5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --ink: #20302c;
+  --muted: #62736d;
+  --line: #dce6e0;
+  --green: #26745c;
+  --green-dark: #195b47;
+  --surface: #fff;
+  --shadow: 0 18px 50px rgb(29 68 53 / 8%);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  padding: 48px 20px;
+  background: radial-gradient(ellipse at 12% 0%, #e4f1ea 0, transparent 38%), #f4f7f5;
+}
+
+main {
+  width: min(100%, 760px);
+  margin: 0 auto;
+}
+
+h1, h2 { color: var(--ink); letter-spacing: .025em; }
+h1 { margin: 0 0 28px; font-size: clamp(1.8rem, 4vw, 2.4rem); }
+h2 { margin: 0 0 20px; font-size: 1.2rem; }
+p { line-height: 1.75; }
+
+section, main > form[action="/login"] {
+  margin: 0 0 24px;
+  padding: clamp(22px, 5vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+label { display: block; margin: 0 0 8px; font-weight: 700; }
+input, textarea {
+  display: block;
+  width: 100%;
+  margin: 0 0 20px;
+  padding: 13px 14px;
+  border: 1px solid #cbd8d1;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+}
+textarea { min-height: 132px; resize: vertical; }
+input:focus, textarea:focus { border-color: var(--green); outline: 3px solid rgb(38 116 92 / 16%); }
+button {
+  min-height: 46px;
+  padding: 10px 22px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--green);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s ease, transform .15s ease;
+}
+button:hover:not(:disabled) { background: var(--green-dark); transform: translateY(-1px); }
+button:focus-visible { outline: 3px solid #82bca5; outline-offset: 3px; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+
+[role="alert"], #topic-status[data-kind="error"] {
+  padding: 12px 14px;
+  border: 1px solid #f1c5bf;
+  border-radius: 10px;
+  background: #fff3f1;
+  color: #9d3026;
+}
+[role="status"][data-kind="success"] {
+  padding: 12px 14px;
+  border: 1px solid #b9ddca;
+  border-radius: 10px;
+  background: #eff9f3;
+  color: #246243;
+}
+[hidden] { display: none !important; }
+
+@media (max-width: 560px) {
+  body { padding: 28px 14px; }
+  h1 { margin-bottom: 20px; }
+  section { border-radius: 14px; }
+  button { width: 100%; }
+}
