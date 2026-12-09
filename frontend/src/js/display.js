@@ -1,10 +1,24 @@
-function shuffleTopics(topics, random = Math.random) {
-	const shuffled = [...topics];
-	for (let index = shuffled.length - 1; index > 0; index -= 1) {
-		const otherIndex = Math.floor(random() * (index + 1));
-		[shuffled[index], shuffled[otherIndex]] = [shuffled[otherIndex], shuffled[index]];
+function shuffleTopics(topics, random) {
+	if (random) {
+		const shuffled = [...topics];
+		for (let index = shuffled.length - 1; index > 0; index -= 1) {
+			const otherIndex = Math.floor(random() * (index + 1));
+			[shuffled[index], shuffled[otherIndex]] = [shuffled[otherIndex], shuffled[index]];
+		}
+		return shuffled;
 	}
-	return shuffled;
+	// Rank saved topics deterministically so every client with the same list
+	// displays the same pseudo-random order.
+	function stableRank(topic) {
+		const value = String(topic.id ?? `${topic.authorName}\u0000${topic.content}\u0000${topic.createdAt ?? ''}`);
+		let hash = 2166136261;
+		for (let index = 0; index < value.length; index += 1) {
+			hash ^= value.charCodeAt(index);
+			hash = Math.imul(hash, 16777619);
+		}
+		return hash >>> 0;
+	}
+	return [...topics].sort((left, right) => stableRank(left) - stableRank(right));
 }
 
 if (typeof module !== 'undefined' && module.exports) {
