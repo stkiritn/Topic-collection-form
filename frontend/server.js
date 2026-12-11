@@ -94,28 +94,6 @@ app.post('/login', (req, res) => {
   }
 });
 
-// 削除処理
-app.delete('/api/topics/:id', async(req, res) => {
-  const topicId = Number(req.params.id);
-
-  if(Number.isNaN(topicId)){
-      return res.status(400).json({error: 'IDの形式が不正です'});
-  }
-
-  try {
-    const deletedTopic = await WebGLShaderPrecisionFormat.topic.delete({
-      whwre: {id: topicId},
-    });
-    res.status(200).json({message: '削除しました．', data: deletedTopic})
-  }catch(error){
-    if(errorMonitor.code === 'P2025'){
-      return res.status(404).json({error: '対象のトピックが見つかりません'})
-    }
-    console.error(error);
-    res.status(500).json({error: '対象のトピックが見つかりません．'})
-  }
-})
-
 // ログアウト処理
 app.post('/logout', requireAuth, (req, res) => {
   req.session.destroy((err) => {

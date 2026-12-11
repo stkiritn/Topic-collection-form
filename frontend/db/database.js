@@ -24,6 +24,12 @@ function createDatabase(databasePath) {
 		const insertTopic = database.prepare(
 			'INSERT INTO topics (author_name, content) VALUES (?, ?)'
 		);
+		const deleteTopicByIdAndAuthor = database.prepare(
+			'DELETE FROM topics WHERE id = ? AND author_name = ?'
+		);
+		const deleteTopicById = database.prepare(
+			'DELETE FROM topics WHERE id = ?'
+		);
 		const getAllTopics = database.prepare(
 			'SELECT id, author_name AS authorName, content, created_at AS createdAt FROM topics ORDER BY id DESC'
 		);
@@ -35,6 +41,12 @@ function createDatabase(databasePath) {
 			},
 			getTopics() {
 				return getAllTopics.all();
+			},
+			deleteTopic(id, authorName) {
+				return Number(deleteTopicByIdAndAuthor.run(id, authorName).changes) > 0;
+			},
+			deleteAnyTopic(id) {
+				return Number(deleteTopicById.run(id).changes) > 0;
 			},
 			close() {
 				database.close();

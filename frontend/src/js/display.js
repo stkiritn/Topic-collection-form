@@ -1,9 +1,4 @@
-import express from 'express';
-import { PrismaClient } from '@prisma/client';
-const app = express();
-const prisma = new PrismaClient();
-
-function shuffleTopics(topics, random) {
+﻿function shuffleTopics(topics, random) {
 	if (random) {
 		const shuffled = [...topics];
 		for (let index = shuffled.length - 1; index > 0; index -= 1) {
@@ -12,8 +7,7 @@ function shuffleTopics(topics, random) {
 		}
 		return shuffled;
 	}
-	// Rank saved topics deterministically so every client with the same list
-	// displays the same pseudo-random order.
+
 	function stableRank(topic) {
 		const value = String(topic.id ?? `${topic.authorName}\u0000${topic.content}\u0000${topic.createdAt ?? ''}`);
 		let hash = 2166136261;
@@ -35,35 +29,23 @@ if (typeof document !== 'undefined') {
 	if (form) {
 		const status = document.getElementById('topic-status');
 		const topicList = document.getElementById('topic-list');
+		const deleteSearchForm = document.getElementById('topic-delete-search-form');
+		const deleteNameInput = document.getElementById('delete-author-name');
+		const deleteStatus = document.getElementById('delete-status');
+		const deleteTopicList = document.getElementById('delete-topic-list');
 		const submitButton = form.querySelector('button[type="submit"]');
+		const searchButton = deleteSearchForm.querySelector('button[type="submit"]');
 		let latestLoadId = 0;
+		let topicsCache = [];
 
-		function showStatus(message, kind) {
-			status.textContent = message;
-			status.dataset.kind = kind;
+		function showStatus(element, message, kind = '') {
+			element.textContent = message;
+			element.dataset.kind = kind;
 		}
 
-		async function loadTopics() {
-			const loadId = ++latestLoadId;
-			let response;
-			let payload;
-			try {
-				response = await fetch('/api/topics');
-				payload = await response.json().catch(() => ({}));
-			} catch (error) {
-				if (loadId !== latestLoadId) return;
-				throw error;
-			}
-			if (loadId !== latestLoadId) return;
-			if (!response.ok) {
-				throw new Error(payload.error || 'トピックを読み込めませんでした。');
-			}
-			if (!Array.isArray(payload.topics)) {
-				throw new Error('トピック一覧の形式が正しくありません。');
-			}
-
+		function renderTopics() {
 			topicList.replaceChildren();
-			const topics = shuffleTopics(payload.topics);
+			const topics = shuffleTopics(topicsCache);
 			if (topics.length === 0) {
 				const emptyItem = document.createElement('li');
 				emptyItem.textContent = 'まだトピックはありません。';
@@ -74,62 +56,105 @@ if (typeof document !== 'undefined') {
 			for (const topic of topics) {
 				const item = document.createElement('li');
 				const author = document.createElement('strong');
-				author.textContent = topic.authorName;
 				const content = document.createElement('p');
+				author.textContent = topic.authorName;
 				content.textContent = topic.content;
 				item.append(author, content);
 				topicList.append(item);
+			}
+		}
 
+		function renderDeleteCandidates(topics, authorName) {
+			deleteTopicList.replaceChildren();
+			const candidates = topics;
+			if (candidates.length === 0) {
+				const emptyItem = document.createElement('li');
+				emptyItem.textContent = 'その投稿者名のトピックは見つかりませんでした。';
+				deleteTopicList.append(emptyItem);
+				return;
+			}
+
+			for (const topic of candidates) {
+				const item = document.createElement('li');
+				const content = document.createElement('p');
 				const deleteButton = document.createElement('button');
+				content.textContent = topic.content;
 				deleteButton.type = 'button';
-				deleteButton.textContent = '削除';
-				deleteButton.addEventListener('click', () => {
-					deleteTopic(topic.id, deleteButton);
-				})
-
-				item.append(author, content, deleteButton);
-				topicList.append(item);
-			}
-		}
-
-		async function deleteTopic(id){
-			if(button){
-				button.disabled = true;
-			}
-			
-			try{
-				const response = await fetch('/api/topics/${encodeURRIComponent(id)}',{
-					method: 'DELETE'
+				deleteButton.textContent = 'このトピックを削除';
+				deleteButton.addEventListener('click', async () => {
+					if (!window.confirm('このトピックを削除します。よろしいですか？')) return;
+					deleteButton.disabled = true;
+					showStatus(deleteStatus, '削除しています…');
+					try {
+						const response = await fetch(`/api/topics/${encodeURIComponent(topic.id)}`, {
+							method: 'DELETE',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ authorName })
+						});
+						const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
+						if (!response.ok) throw new Error(payload.error || '削除できませんでした。');
+						await loadTopics();
+						await searchTopicsByName(authorName);
+						showStatus(deleteStatus, 'トピックを削除しました。', 'success');
+					} catch (error) {
+						showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
+						deleteButton.disabled = false;
+					}
 				});
-				const payload = await response.json().catch(() => ({}))
-				if(!response.ok){
-					throw new Error(payload.error || 'トピックを削除できませんでした')
-				}
-
-				try{
-					await loadTopics();
-					showStatus('トピックを削除しました．', 'success');
-
-				}catch{
-					showStatus('トピックは削除されましたが，一覧を更新でいませんでした．ページを再読み込みしてください．')
-				}
-			}
-		catch(error){
-			const message = error instanceof TypeError ? '通信が切れたため削除結果を確認できません，削除済みの可能性があります．ページを更新してください' : error.message || '削除の失敗しました';
-			showStatus(message)
-		}
-		finally{
-			if(button){
-				button.disabled = false;
+				item.append(content, deleteButton);
+				deleteTopicList.append(item);
 			}
 		}
 
+		async function loadTopics() {
+			const loadId = ++latestLoadId;
+			const response = await fetch('/api/topics');
+			const payload = await response.json().catch(() => ({}));
+			if (loadId !== latestLoadId) return;
+			if (!response.ok) throw new Error(payload.error || 'トピックを読み込めませんでした。');
+			if (!Array.isArray(payload.topics)) throw new Error('トピック一覧の形式が正しくありません。');
+			topicsCache = payload.topics;
+			renderTopics();
+		}
+
+		async function searchTopicsByName(authorName) {
+			const response = await fetch('/api/topics/search', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ authorName })
+			});
+			const payload = await response.json().catch(() => ({}));
+			if (!response.ok) throw new Error(payload.error || 'トピックを検索できませんでした。');
+			if (!Array.isArray(payload.topics)) throw new Error('検索結果の形式が正しくありません。');
+			renderDeleteCandidates(payload.topics, authorName);
+			if (payload.topics.length === 0) {
+				showStatus(deleteStatus, '該当するトピックはありません。');
+			} else {
+				showStatus(deleteStatus, `${payload.topics.length}件のトピックが見つかりました。`, 'success');
+			}
+		}
+
+		deleteSearchForm.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const authorName = deleteNameInput.value.trim();
+			if (!authorName) return;
+			searchButton.disabled = true;
+			showStatus(deleteStatus, '検索しています…');
+			try {
+				await searchTopicsByName(authorName);
+			} catch (error) {
+				showStatus(deleteStatus, error.message || '検索に失敗しました。', 'error');
+			} finally {
+				searchButton.disabled = false;
+			}
+		});
+
+		// 投稿保存
 		form.addEventListener('submit', async (event) => {
 			event.preventDefault();
-			showStatus('', '');
+			showStatus(status, '');
 			submitButton.disabled = true;
 			const submittedContent = form.elements.content.value;
-
 			try {
 				const response = await fetch('/api/topics', {
 					method: 'POST',
@@ -140,53 +165,18 @@ if (typeof document !== 'undefined') {
 					})
 				});
 				const payload = await response.json().catch(() => ({}));
-				if (!response.ok) {
-					throw new Error(payload.error || '投稿を保存できませんでした。');
-				}
-
-				if (form.elements.content.value === submittedContent) {
-					form.elements.content.value = '';
-				}
-				try {
-					await loadTopics();
-					showStatus('投稿を保存しました。', 'success');
-				} catch {
-					showStatus('投稿は保存されましたが、一覧を更新できませんでした。ページを再読み込みしてください。', 'error');
-				}
+				if (!response.ok) throw new Error(payload.error || '投稿を保存できませんでした。');
+				if (form.elements.content.value === submittedContent) form.elements.content.value = '';
+				await loadTopics();
+				if (deleteNameInput.value.trim()) await searchTopicsByName(deleteNameInput.value.trim());
+				showStatus(status, '投稿を保存しました。', 'success');
 			} catch (error) {
-				const message = error instanceof TypeError
-					? '通信が切れたため送信結果を確認できません。保存済みの可能性があります。投稿一覧を確認してください。'
-					: error.message || '送信に失敗しました。入力内容を確認してください。';
-				showStatus(message, 'error');
+				showStatus(status, error.message || '投稿に失敗しました。', 'error');
 			} finally {
 				submitButton.disabled = false;
 			}
 		});
 
-		loadTopics().catch((error) => {
-			showStatus(error.message || 'トピックを読み込めませんでした。', 'error');
-		});
+		loadTopics().catch((error) => showStatus(status, error.message || 'トピックを読み込めませんでした。', 'error'));
 	}
 }
-
-
-app.delete('/api/users/:id', async(req, res) => {
-	const UserId = Number(req.params.id);
-
-	if (Number.isNaN(UserId)){
-		return res.status(400).json({error:'ID形式が不正です'});
-	}
-
-	try{
-		// データベースから記録を削除
-		const deleteTopic = await prisma.user.delete({
-			where: {id: UserId},
-		});
-		res.status(200).json({message: '削除しました', data: deleteUser});
-	} catch(error){
-		if(error.code === 'P2025'){
-			return res.status(404).json({error: '対象のデータが見つかりません'});
-		}
-		res.status(500).json({error: 'サーバーエラーが発生しました'});
-	}
-})}

@@ -1,5 +1,11 @@
 const { validateTopic } = require('./topicValidation');
 
+function getAdminName() {
+	return typeof process.env.TOPIC_ADMIN_NAME === 'string'
+		? process.env.TOPIC_ADMIN_NAME.trim()
+		: '';
+}
+
 function createTopicController(topicStore) {
 	return {
 		listTopics(_req, res) {
@@ -7,6 +13,20 @@ function createTopicController(topicStore) {
 				return res.json({ topics: topicStore.getTopics() });
 			} catch {
 				return res.status(500).json({ error: '投稿一覧を読み込めませんでした。時間をおいて再度お試しください。' });
+			}
+		},
+		searchTopics(req, res) {
+			const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
+			if (!authorName || authorName.length > 50) {
+				return res.status(400).json({ error: '投稿者名を入力してください。' });
+			}
+
+			try {
+				const topics = topicStore.getTopics();
+				const isAdmin = getAdminName() && authorName === getAdminName();
+				return res.json({ topics: isAdmin ? topics : topics.filter((topic) => topic.authorName === authorName) });
+			} catch {
+				return res.status(500).json({ error: 'トピックを検索できませんでした。' });
 			}
 		},
 		createTopic(req, res) {
@@ -20,6 +40,30 @@ function createTopicController(topicStore) {
 				return res.status(201).json({ topic });
 			} catch {
 				return res.status(500).json({ error: '投稿を保存できませんでした。時間をおいて再度お試しください。' });
+			}
+		},
+		deleteTopic(req, res) {
+			const idText = req.params.id;
+			const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
+
+			if (!/^[1-9]\d*$/.test(idText) || !Number.isSafeInteger(Number(idText))) {
+				return res.status(400).json({ error: 'トピックIDが不正です。' });
+			}
+			if (!authorName || authorName.length > 50) {
+				return res.status(400).json({ error: '投稿者名を入力してください。' });
+			}
+
+			try {
+				const adminName = getAdminName();
+				const deleted = adminName && authorName === adminName
+					? topicStore.deleteAnyTopic(Number(idText))
+					: topicStore.deleteTopic(Number(idText), authorName);
+				if (!deleted) {
+					return res.status(403).json({ error: '投稿者名が一致しないか、トピックが見つかりません。' });
+				}
+				return res.status(204).end();
+			} catch {
+				return res.status(500).json({ error: 'トピックを削除できませんでした。' });
 			}
 		}
 	};

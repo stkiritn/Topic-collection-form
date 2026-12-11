@@ -16,5 +16,11 @@ module.exports = {
 	},
 	getTopics() {
 		return getDatabase().getTopics();
+	},
+	deleteTopic(id, authorName) {
+		return getDatabase().deleteTopic(id, authorName);
+	},
+	deleteAnyTopic(id) {
+		return getDatabase().deleteAnyTopic(id);
 	}
 };
