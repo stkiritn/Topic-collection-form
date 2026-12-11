@@ -34,9 +34,13 @@ function createTopicController(topicStore) {
 			if (!validation.ok) {
 				return res.status(400).json({ error: validation.error });
 			}
+			const requestId = typeof req.body.requestId === 'string' ? req.body.requestId.trim() : null;
+			if (requestId !== null && !/^[A-Za-z0-9-]{1,100}$/.test(requestId)) {
+				return res.status(400).json({ error: '送信IDが不正です。' });
+			}
 
 			try {
-				const topic = topicStore.saveTopic(validation.topic.authorName, validation.topic.content);
+				const topic = topicStore.saveTopic(validation.topic.authorName, validation.topic.content, requestId);
 				return res.status(201).json({ topic });
 			} catch {
 				return res.status(500).json({ error: '投稿を保存できませんでした。時間をおいて再度お試しください。' });

@@ -17,12 +17,24 @@ function createDatabase(databasePath) {
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				author_name TEXT NOT NULL CHECK (length(trim(author_name)) BETWEEN 1 AND 50),
 				content TEXT NOT NULL CHECK (length(trim(content)) BETWEEN 1 AND 500),
-				created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+				created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				request_id TEXT
 			)
 		`);
+		const topicColumns = database.prepare('PRAGMA table_info(topics)').all();
+		if (!topicColumns.some((column) => column.name === 'request_id')) {
+			database.exec('ALTER TABLE topics ADD COLUMN request_id TEXT');
+		}
+		database.exec('CREATE UNIQUE INDEX IF NOT EXISTS topics_request_id_unique ON topics(request_id)');
 
 		const insertTopic = database.prepare(
-			'INSERT INTO topics (author_name, content) VALUES (?, ?)'
+			'INSERT INTO topics (author_name, content, request_id) VALUES (?, ?, ?) ON CONFLICT(request_id) DO NOTHING'
+		);
+		const getTopicById = database.prepare(
+			'SELECT id, author_name AS authorName, content FROM topics WHERE id = ?'
+		);
+		const getTopicByRequestId = database.prepare(
+			'SELECT id, author_name AS authorName, content FROM topics WHERE request_id = ?'
 		);
 		const deleteTopicByIdAndAuthor = database.prepare(
 			'DELETE FROM topics WHERE id = ? AND author_name = ?'
@@ -35,9 +47,13 @@ function createDatabase(databasePath) {
 		);
 
 		return {
-			saveTopic(authorName, content) {
-				const result = insertTopic.run(authorName, content);
-				return { id: Number(result.lastInsertRowid), authorName, content };
+			saveTopic(authorName, content, requestId = null) {
+				const result = insertTopic.run(authorName, content, requestId);
+				const topic = requestId
+					? getTopicByRequestId.get(requestId)
+					: getTopicById.get(Number(result.lastInsertRowid));
+				if (!topic) throw new Error('Saved topic could not be retrieved');
+				return { ...topic, id: Number(topic.id) };
 			},
 			getTopics() {
 				return getAllTopics.all();

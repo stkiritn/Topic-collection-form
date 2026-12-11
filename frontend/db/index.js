@@ -11,8 +11,8 @@ module.exports = {
 	initialize() {
 		getDatabase();
 	},
-	saveTopic(authorName, content) {
-		return getDatabase().saveTopic(authorName, content);
+	saveTopic(authorName, content, requestId) {
+		return getDatabase().saveTopic(authorName, content, requestId);
 	},
 	getTopics() {
 		return getDatabase().getTopics();
