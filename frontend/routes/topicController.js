@@ -1,4 +1,4 @@
-const { validateTopic } = require('./topicValidation');
+const { validateTopic, MAX_AUTHOR_NAME_LENGTH } = require('./topicValidation');
 
 function getAdminName() {
 	return typeof process.env.TOPIC_ADMIN_NAME === 'string'
@@ -17,7 +17,7 @@ function createTopicController(topicStore) {
 		},
 		searchTopics(req, res) {
 			const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
-			if (!authorName || authorName.length > 50) {
+			if (!authorName || Array.from(authorName).length > MAX_AUTHOR_NAME_LENGTH) {
 				return res.status(400).json({ error: '投稿者名を入力してください。' });
 			}
 
@@ -49,7 +49,7 @@ function createTopicController(topicStore) {
 			if (!/^[1-9]\d*$/.test(idText) || !Number.isSafeInteger(Number(idText))) {
 				return res.status(400).json({ error: 'トピックIDが不正です。' });
 			}
-			if (!authorName || authorName.length > 50) {
+			if (!authorName || Array.from(authorName).length > MAX_AUTHOR_NAME_LENGTH) {
 				return res.status(400).json({ error: '投稿者名を入力してください。' });
 			}
 

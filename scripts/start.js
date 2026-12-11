@@ -1,16 +1,14 @@
 const { spawn, execFile } = require('child_process');
-const http = require('http');
 require('dotenv').config();
 
 const port = Number(process.env.PORT || 3000);
-const url = `http://localhost:${port}`;
+let url = `http://localhost:${port}`;
 const server = spawn(process.execPath, ['frontend/server.js'], {
-	stdio: 'inherit',
+	stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
 	windowsHide: true
 });
 
 let browserOpened = false;
-let serverExited = false;
 
 server.on('error', (error) => {
 	console.error('サーバーを起動できませんでした:', error.message);
@@ -18,8 +16,14 @@ server.on('error', (error) => {
 });
 
 server.on('exit', (code) => {
-	serverExited = true;
 	if (code !== 0) process.exitCode = code || 1;
+});
+
+server.on('message', (message) => {
+	if (message?.type === 'server-ready' && Number.isInteger(message.port)) {
+		url = `http://localhost:${message.port}`;
+		openBrowser();
+	}
 });
 
 function openBrowser() {
@@ -43,14 +47,3 @@ function openBrowser() {
 	console.log(`ブラウザーで ${url} を開きます。`);
 }
 
-function waitForServer() {
-	if (serverExited) return;
-	const request = http.get(url, (response) => {
-		response.resume();
-		openBrowser();
-	});
-	request.setTimeout(1000, () => request.destroy());
-	request.on('error', () => setTimeout(waitForServer, 300));
-}
-
-waitForServer();

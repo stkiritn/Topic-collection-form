@@ -43,6 +43,24 @@ if (typeof document !== 'undefined') {
 			element.dataset.kind = kind;
 		}
 
+		function showRefreshAction(element, message, authorName = '') {
+			element.textContent = message;
+			const refreshButton = document.createElement('button');
+			refreshButton.type = 'button';
+			refreshButton.textContent = '一覧を再読み込み';
+			refreshButton.addEventListener('click', async () => {
+				refreshButton.disabled = true;
+				try {
+					await loadTopics();
+					if (authorName) await searchTopicsByName(authorName);
+					showStatus(element, '一覧を更新しました。', 'success');
+				} catch (error) {
+					showRefreshAction(element, `一覧を更新できませんでした。${error.message ? ` ${error.message}` : ''}`, authorName);
+				}
+			});
+			element.append(refreshButton);
+		}
+
 		function renderTopics() {
 			topicList.replaceChildren();
 			const topics = shuffleTopics(topicsCache);
@@ -93,9 +111,14 @@ if (typeof document !== 'undefined') {
 						});
 						const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
 						if (!response.ok) throw new Error(payload.error || '削除できませんでした。');
-						await loadTopics();
-						await searchTopicsByName(authorName);
 						showStatus(deleteStatus, 'トピックを削除しました。', 'success');
+						try {
+							await loadTopics();
+							await searchTopicsByName(authorName);
+							showStatus(deleteStatus, 'トピックを削除しました。', 'success');
+						} catch {
+							showRefreshAction(deleteStatus, 'トピックは削除されましたが、一覧を更新できませんでした。', authorName);
+						}
 					} catch (error) {
 						showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
 						deleteButton.disabled = false;
@@ -108,8 +131,15 @@ if (typeof document !== 'undefined') {
 
 		async function loadTopics() {
 			const loadId = ++latestLoadId;
-			const response = await fetch('/api/topics');
-			const payload = await response.json().catch(() => ({}));
+			let response;
+			let payload;
+			try {
+				response = await fetch('/api/topics');
+				payload = await response.json().catch(() => ({}));
+			} catch (error) {
+				if (loadId !== latestLoadId) return;
+				throw error;
+			}
 			if (loadId !== latestLoadId) return;
 			if (!response.ok) throw new Error(payload.error || 'トピックを読み込めませんでした。');
 			if (!Array.isArray(payload.topics)) throw new Error('トピック一覧の形式が正しくありません。');
@@ -167,9 +197,13 @@ if (typeof document !== 'undefined') {
 				const payload = await response.json().catch(() => ({}));
 				if (!response.ok) throw new Error(payload.error || '投稿を保存できませんでした。');
 				if (form.elements.content.value === submittedContent) form.elements.content.value = '';
-				await loadTopics();
-				if (deleteNameInput.value.trim()) await searchTopicsByName(deleteNameInput.value.trim());
 				showStatus(status, '投稿を保存しました。', 'success');
+				try {
+					await loadTopics();
+					if (deleteNameInput.value.trim()) await searchTopicsByName(deleteNameInput.value.trim());
+				} catch {
+					showRefreshAction(status, '投稿は保存されましたが、一覧を更新できませんでした。', deleteNameInput.value.trim());
+				}
 			} catch (error) {
 				showStatus(status, error.message || '投稿に失敗しました。', 'error');
 			} finally {

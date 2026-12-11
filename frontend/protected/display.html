@@ -19,7 +19,7 @@
 					<textarea id="topic-content" name="content" rows="4" maxlength="500" required></textarea>
 					<button type="submit">送信</button>
 				</form>
-				<p id="topic-status" role="status" aria-live="polite"></p>
+				<div id="topic-status" role="status" aria-live="polite"></div>
 			</section>
 			<section aria-labelledby="topics-title">
 				<h2 id="topics-title">みんなのトピック</h2>
@@ -33,7 +33,7 @@
 					<input id="delete-author-name" name="authorName" type="text" maxlength="50" autocomplete="off" required>
 					<button type="submit">トピックを検索</button>
 				</form>
-				<p id="delete-status" role="status" aria-live="polite"></p>
+				<div id="delete-status" role="status" aria-live="polite"></div>
 				<ul id="delete-topic-list"></ul>
 			</section>
 			<form action="/logout" method="post">

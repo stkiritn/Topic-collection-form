@@ -124,4 +124,11 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 
 const port = Number(process.env.PORT || 3000);
 topicStore.initialize();
-app.listen(port, () => console.log(`Server running on http://localhost:${port}`));
+const server = app.listen(port, () => {
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
+  console.log(`Server running on http://localhost:${actualPort}`);
+  if (typeof process.send === 'function') {
+    process.send({ type: 'server-ready', port: actualPort });
+  }
+});

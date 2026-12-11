@@ -38,10 +38,17 @@ test('keeps a newer draft and list when the initial topic load finishes late', a
 		content: { value: '送信した話題' }
 	};
 	const submitButton = element();
+	const deleteSearchForm = element();
+	deleteSearchForm.querySelector = () => element();
+	deleteSearchForm.addEventListener = () => {};
 	const elements = {
 		'topic-form': form,
 		'topic-status': element(),
-		'topic-list': element()
+		'topic-list': element(),
+		'topic-delete-search-form': deleteSearchForm,
+		'delete-author-name': { value: '' },
+		'delete-status': element(),
+		'delete-topic-list': element()
 	};
 	let submitHandler;
 	form.querySelector = () => submitButton;
@@ -87,10 +94,17 @@ test('ignores a rejected initial load after a newer refresh succeeds', async () 
 		content: { value: '投稿' }
 	};
 	const submitButton = element();
+	const deleteSearchForm = element();
+	deleteSearchForm.querySelector = () => element();
+	deleteSearchForm.addEventListener = () => {};
 	const elements = {
 		'topic-form': form,
 		'topic-status': element(),
-		'topic-list': element()
+		'topic-list': element(),
+		'topic-delete-search-form': deleteSearchForm,
+		'delete-author-name': { value: '' },
+		'delete-status': element(),
+		'delete-topic-list': element()
 	};
 	let submitHandler;
 	form.querySelector = () => submitButton;
