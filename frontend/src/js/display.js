@@ -1,3 +1,8 @@
+import express from 'express';
+import { PrismaClient } from '@prisma/client';
+const app = express();
+const prisma = new PrismaClient();
+
 function shuffleTopics(topics, random) {
 	if (random) {
 		const shuffled = [...topics];
@@ -74,6 +79,48 @@ if (typeof document !== 'undefined') {
 				content.textContent = topic.content;
 				item.append(author, content);
 				topicList.append(item);
+
+				const deleteButton = document.createElement('button');
+				deleteButton.type = 'button';
+				deleteButton.textContent = '削除';
+				deleteButton.addEventListener('click', () => {
+					deleteTopic(topic.id, deleteButton);
+				})
+
+				item.append(author, content, deleteButton);
+				topicList.append(item);
+			}
+		}
+
+		async function deleteTopic(id){
+			if(button){
+				button.disabled = true;
+			}
+			
+			try{
+				const response = await fetch('/api/topics/${encodeURRIComponent(id)}',{
+					method: 'DELETE'
+				});
+				const payload = await response.json().catch(() => ({}))
+				if(!response.ok){
+					throw new Error(payload.error || 'トピックを削除できませんでした')
+				}
+
+				try{
+					await loadTopics();
+					showStatus('トピックを削除しました．', 'success');
+
+				}catch{
+					showStatus('トピックは削除されましたが，一覧を更新でいませんでした．ページを再読み込みしてください．')
+				}
+			}
+		catch(error){
+			const message = error instanceof TypeError ? '通信が切れたため削除結果を確認できません，削除済みの可能性があります．ページを更新してください' : error.message || '削除の失敗しました';
+			showStatus(message)
+		}
+		finally{
+			if(button){
+				button.disabled = false;
 			}
 		}
 
@@ -121,3 +168,25 @@ if (typeof document !== 'undefined') {
 		});
 	}
 }
+
+
+app.delete('/api/users/:id', async(req, res) => {
+	const UserId = Number(req.params.id);
+
+	if (Number.isNaN(UserId)){
+		return res.status(400).json({error:'ID形式が不正です'});
+	}
+
+	try{
+		// データベースから記録を削除
+		const deleteTopic = await prisma.user.delete({
+			where: {id: UserId},
+		});
+		res.status(200).json({message: '削除しました', data: deleteUser});
+	} catch(error){
+		if(error.code === 'P2025'){
+			return res.status(404).json({error: '対象のデータが見つかりません'});
+		}
+		res.status(500).json({error: 'サーバーエラーが発生しました'});
+	}
+})}
