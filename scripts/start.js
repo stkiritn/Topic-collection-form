@@ -19,7 +19,7 @@ server.on('error', (error) => {
 
 server.on('exit', (code) => {
 	serverExited = true;
-	if (!browserOpened && code !== 0) process.exitCode = code || 1;
+	if (code !== 0) process.exitCode = code || 1;
 });
 
 function openBrowser() {
