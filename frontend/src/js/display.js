@@ -101,6 +101,10 @@ if (typeof document !== 'undefined') {
 			try {
 				const savedSubmission = JSON.parse(sessionStorage.getItem(pendingSubmissionStorageKey) || 'null');
 				if (!savedSubmission) return;
+				if (savedSubmission.scope !== sessionScope) {
+					sessionStorage.removeItem(pendingSubmissionStorageKey);
+					return;
+				}
 				if (typeof savedSubmission.authorName !== 'string' || typeof savedSubmission.content !== 'string' || typeof savedSubmission.requestId !== 'string') {
 					sessionStorage.removeItem(pendingSubmissionStorageKey);
 					return;
@@ -137,11 +141,14 @@ if (typeof document !== 'undefined') {
 		const logoutForm = document.querySelector?.('form[action="/logout"]');
 		if (logoutForm) {
 			logoutForm.addEventListener('submit', (event) => {
-				if ((pendingSubmission || hasStoredPendingSubmission()) && !window.confirm('送信結果が未確定の投稿があります。ログアウト後もこのタブに投稿内容とリクエストIDを保持し、再ログイン後に同じIDで再試行します。続行しますか？')) {
-					event.preventDefault();
-					return;
+				if (pendingSubmission || hasStoredPendingSubmission()) {
+					if (window.confirm('送信結果が未確定の投稿があります。OK: ログアウトをやめて、この画面で同じ投稿を再試行する。キャンセル: 保留中の投稿を破棄してログアウトする。')) {
+						event.preventDefault();
+						return;
+					}
+					pendingSubmission = null;
+					persistPendingSubmission();
 				}
-				persistPendingSubmission();
 			});
 		}
 
@@ -191,14 +198,20 @@ if (typeof document !== 'undefined') {
 					if (!window.confirm(confirmation)) return;
 					deleteButton.disabled = true;
 					showStatus(deleteStatus, '削除しています…');
+					let deleteResponseReceived = false;
 					try {
 						const response = await fetch(`/api/topics/${encodeURIComponent(topic.id)}`, {
 							method: 'DELETE',
 							headers: { 'Content-Type': 'application/json' },
 							body: JSON.stringify({ authorName })
 						});
+						deleteResponseReceived = true;
 						const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
-						if (!response.ok) throw new Error(payload.error || '削除できませんでした。');
+						if (!response.ok) {
+							const error = new Error(payload.error || '削除できませんでした。');
+							error.status = response.status;
+							throw error;
+						}
 						try {
 							await loadTopics();
 							if (searchId !== latestSearchId || activeSearchName !== authorName) return;
@@ -213,9 +226,13 @@ if (typeof document !== 'undefined') {
 						}
 					} catch (error) {
 						if (searchId === latestSearchId && activeSearchName === authorName) {
-							showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
+							if (!deleteResponseReceived || error.status >= 500) {
+								showRefreshAction(deleteStatus, '削除結果を確認できません。削除された可能性があります。一覧を再読み込みしてください。', authorName, '削除結果を確認しました。', { userSearchId: searchId });
+							} else {
+								showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
+								deleteButton.disabled = false;
+							}
 						}
-						deleteButton.disabled = false;
 					}
 				});
 				item.append(author, content, deleteButton);

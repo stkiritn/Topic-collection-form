@@ -37,7 +37,7 @@ function element() {
 	};
 }
 
-async function createDisplayPage(fetch, { authorName = '初期投稿者', content = '初期本文', sessionStorage } = {}) {
+async function createDisplayPage(fetch, { authorName = '初期投稿者', content = '初期本文', sessionStorage, confirm = () => true } = {}) {
 	const form = element();
 	form.elements = { authorName: { value: authorName }, content: { value: content } };
 	const submitButton = element();
@@ -62,7 +62,7 @@ async function createDisplayPage(fetch, { authorName = '初期投稿者', conten
 	const logoutForm = element();
 	document.querySelector = () => logoutForm;
 	const script = fs.readFileSync(path.join(__dirname, '../frontend/src/js/display.js'), 'utf8');
-	new vm.Script(script).runInNewContext({ document, fetch, sessionStorage, window: { confirm: () => true } });
+	new vm.Script(script).runInNewContext({ document, fetch, sessionStorage, window: { confirm } });
 	await new Promise((resolve) => setImmediate(resolve));
 	return { elements, form, deleteSearchForm, submitButton, searchButton, logoutForm };
 }
@@ -243,6 +243,31 @@ test('recovers a failed delete refresh when the user search generation is unchan
 	assert.deepEqual(page.elements['delete-topic-list'].children.map((item) => item.children[1]?.textContent).filter(Boolean), []);
 });
 
+test('offers read-only refresh when a delete response is lost after commit', async () => {
+	let topics = [{ id: 'x', authorName: 'A', content: 'X' }];
+	const page = await createDisplayPage(async (url, options = {}) => {
+		if (url === '/api/session-context') return response({ submissionScope: 'scope' });
+		if (url === '/api/topics' && !options.method) return response({ topics: [...topics] });
+		if (url === '/api/topics/search') {
+			const { authorName } = JSON.parse(options.body);
+			return response({ topics: topics.filter((topic) => topic.authorName === authorName) });
+		}
+		if (options.method === 'DELETE') {
+			topics = [];
+			throw new TypeError('connection lost after commit');
+		}
+		throw new Error(`Unexpected request ${url}`);
+	});
+	await searchFor(page, 'A');
+	const deleteButton = page.elements['delete-topic-list'].children[0].children[2];
+	await deleteButton.dispatch('click');
+	assert.equal(deleteButton.disabled, true);
+	const refreshButton = page.elements['delete-status'].children[0];
+	assert.ok(refreshButton);
+	await refreshButton.dispatch('click');
+	assert.deepEqual(page.elements['delete-topic-list'].children.map((item) => item.children[1]?.textContent).filter(Boolean), []);
+});
+
 test('retries a failed post refresh using the saved author name', async () => {
 	let topics = [makeTopic('old', 'A', 'Old')]; let count = 0; const authors = [];
 	const page = await createDisplayPage(async (url, options = {}) => {
@@ -260,7 +285,7 @@ test('retries a failed post refresh using the saved author name', async () => {
 	assert.deepEqual(page.elements['delete-topic-list'].children.map((item) => item.children[1]?.textContent).filter(Boolean), ['Old', 'New']);
 });
 
-test('keeps the original request ID after a lost response, a 401, and re-login', async () => {
+test('keeps the original request ID after a lost response, a 401, and same-session reload', async () => {
 	const values = new Map();
 	const sessionStorage = {
 		getItem(key) { return values.get(key) ?? null; },
@@ -300,9 +325,48 @@ test('keeps the original request ID after a lost response, a 401, and re-login',
 	await originalPage.logoutForm.dispatch('submit', { preventDefault() {} });
 	assert.equal(JSON.parse(sessionStorage.getItem(storageKey)).requestId, storedAfterLostResponse.requestId);
 
-	const reauthenticatedPage = await createDisplayPage(createFetch('new-session'), { sessionStorage });
-	await reauthenticatedPage.form.dispatch('submit', { preventDefault() {} });
+	const reloadedPage = await createDisplayPage(createFetch('old-session'), { sessionStorage });
+	await reloadedPage.form.dispatch('submit', { preventDefault() {} });
 	assert.deepEqual(requestIds, [storedAfterLostResponse.requestId, storedAfterLostResponse.requestId, storedAfterLostResponse.requestId]);
 	assert.equal(savedByRequestId.size, 1);
 	assert.equal(sessionStorage.getItem(storageKey), null);
+});
+
+test('offers discard-and-logout and rejects pending drafts from another session', async () => {
+	const values = new Map();
+	const sessionStorage = {
+		getItem(key) { return values.get(key) ?? null; },
+		setItem(key, value) { values.set(key, value); },
+		removeItem(key) { values.delete(key); }
+	};
+	let allowLogout = true;
+	const page = await createDisplayPage(async (url, options = {}) => {
+		if (url === '/api/session-context') return response({ submissionScope: 'first-session' });
+		if (options.method === 'POST') throw new TypeError('response lost');
+		if (url === '/api/topics') return response({ topics: [] });
+		throw new Error(`Unexpected request ${url}`);
+	}, { authorName: 'A', content: 'Private draft', sessionStorage, confirm: () => allowLogout });
+	await page.form.dispatch('submit', { preventDefault() {} });
+	const storageKey = 'topic-collection-form.pendingSubmission';
+	assert.ok(sessionStorage.getItem(storageKey));
+
+	let logoutPrevented = false;
+	await page.logoutForm.dispatch('submit', { preventDefault() { logoutPrevented = true; } });
+	assert.equal(logoutPrevented, true);
+	assert.ok(sessionStorage.getItem(storageKey));
+
+	allowLogout = false;
+	logoutPrevented = false;
+	await page.logoutForm.dispatch('submit', { preventDefault() { logoutPrevented = true; } });
+	assert.equal(logoutPrevented, false);
+	assert.equal(sessionStorage.getItem(storageKey), null);
+
+	sessionStorage.setItem(storageKey, JSON.stringify({ authorName: 'A', content: 'Private draft', requestId: 'old-id', scope: 'first-session' }));
+	const otherSessionPage = await createDisplayPage(async (url) => {
+		if (url === '/api/session-context') return response({ submissionScope: 'other-session' });
+		if (url === '/api/topics') return response({ topics: [] });
+		throw new Error(`Unexpected request ${url}`);
+	}, { authorName: 'New user', content: 'New draft', sessionStorage });
+	assert.equal(sessionStorage.getItem(storageKey), null);
+	assert.equal(otherSessionPage.form.elements.authorName.value, 'New user');
 });

@@ -75,6 +75,27 @@ test('saves author and topic in SQLite and keeps them after reopening the databa
 	);
 });
 
+test('replays keyed creates without duplicates or recreating a deleted topic', (t) => {
+	const database = withTemporaryDatabase(t);
+	const controller = createTopicController(database.store);
+	const payload = { authorName: 'A', content: 'Retry safely', requestId: 'retry-key-1' };
+	const firstResponse = createResponse();
+	controller.createTopic({ body: payload }, firstResponse);
+	assert.equal(firstResponse.statusCode, 201);
+
+	const retryResponse = createResponse();
+	controller.createTopic({ body: payload }, retryResponse);
+	assert.equal(retryResponse.statusCode, 200);
+	assert.equal(retryResponse.body.topic.id, firstResponse.body.topic.id);
+	assert.equal(database.store.getTopics().length, 1);
+
+	assert.equal(database.store.deleteTopic(firstResponse.body.topic.id, 'A'), true);
+	const deletedRetryResponse = createResponse();
+	controller.createTopic({ body: payload }, deletedRetryResponse);
+	assert.equal(deletedRetryResponse.statusCode, 410);
+	assert.equal(database.store.getTopics().length, 0);
+});
+
 test('closes a SQLite handle when schema initialization fails', (t) => {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'topic-invalid-schema-'));
 	const databasePath = path.join(directory, 'topics.sqlite');
