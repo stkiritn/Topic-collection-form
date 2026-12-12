@@ -1,14 +1,34 @@
-function shuffleTopics(topics, random = Math.random) {
-	const shuffled = [...topics];
-	for (let index = shuffled.length - 1; index > 0; index -= 1) {
-		const otherIndex = Math.floor(random() * (index + 1));
-		[shuffled[index], shuffled[otherIndex]] = [shuffled[otherIndex], shuffled[index]];
+﻿function shuffleTopics(topics, random) {
+	if (random) {
+		const shuffled = [...topics];
+		for (let index = shuffled.length - 1; index > 0; index -= 1) {
+			const otherIndex = Math.floor(random() * (index + 1));
+			[shuffled[index], shuffled[otherIndex]] = [shuffled[otherIndex], shuffled[index]];
+		}
+		return shuffled;
 	}
-	return shuffled;
+
+	function stableRank(topic) {
+		const value = String(topic.id ?? `${topic.authorName}\u0000${topic.content}\u0000${topic.createdAt ?? ''}`);
+		let hash = 2166136261;
+		for (let index = 0; index < value.length; index += 1) {
+			hash ^= value.charCodeAt(index);
+			hash = Math.imul(hash, 16777619);
+		}
+		return hash >>> 0;
+	}
+	return [...topics].sort((left, right) => stableRank(left) - stableRank(right));
 }
 
 if (typeof module !== 'undefined' && module.exports) {
 	module.exports = { shuffleTopics };
+}
+
+function createRequestId() {
+	if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+		return globalThis.crypto.randomUUID();
+	}
+	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 if (typeof document !== 'undefined') {
@@ -16,12 +36,208 @@ if (typeof document !== 'undefined') {
 	if (form) {
 		const status = document.getElementById('topic-status');
 		const topicList = document.getElementById('topic-list');
+		const deleteSearchForm = document.getElementById('topic-delete-search-form');
+		const deleteNameInput = document.getElementById('delete-author-name');
+		const deleteStatus = document.getElementById('delete-status');
+		const deleteTopicList = document.getElementById('delete-topic-list');
 		const submitButton = form.querySelector('button[type="submit"]');
+		const searchButton = deleteSearchForm.querySelector('button[type="submit"]');
 		let latestLoadId = 0;
+		let latestSearchId = 0;
+		let latestBackgroundSearchId = 0;
+		let activeSearchName = '';
+		let topicsCache = [];
+		let pendingSubmission = null;
+		let sessionScope = '';
+		const pendingSubmissionStorageKey = 'topic-collection-form.pendingSubmission';
 
-		function showStatus(message, kind) {
-			status.textContent = message;
-			status.dataset.kind = kind;
+		function showStatus(element, message, kind = '') {
+			element.textContent = message;
+			element.dataset.kind = kind;
+		}
+
+		function showRefreshAction(element, message, authorName = '', successMessage = '一覧を更新しました。', searchContext = null) {
+			element.textContent = message;
+			const refreshButton = document.createElement('button');
+			refreshButton.type = 'button';
+			refreshButton.textContent = '一覧を再読み込み';
+			refreshButton.addEventListener('click', async () => {
+				refreshButton.disabled = true;
+				try {
+					await loadTopics();
+					if (authorName && activeSearchName === authorName && searchContext && latestSearchId === searchContext.userSearchId) {
+						await searchTopicsByName(authorName, { background: true, expectedSearchId: searchContext.userSearchId });
+					}
+					showStatus(element, successMessage, 'success');
+				} catch (error) {
+					showRefreshAction(element, `一覧を更新できませんでした。${error.message ? ` ${error.message}` : ''}`, authorName, successMessage, searchContext);
+				}
+			});
+			element.append(refreshButton);
+		}
+
+		function persistPendingSubmission() {
+			if (typeof sessionStorage === 'undefined') return;
+			try {
+				if (pendingSubmission && sessionScope) {
+					sessionStorage.setItem(pendingSubmissionStorageKey, JSON.stringify({ ...pendingSubmission, scope: sessionScope }));
+				} else if (!pendingSubmission) {
+					sessionStorage.removeItem(pendingSubmissionStorageKey);
+				}
+			} catch {}
+		}
+
+		function hasStoredPendingSubmission() {
+			if (typeof sessionStorage === 'undefined') return false;
+			try {
+				return Boolean(sessionStorage.getItem(pendingSubmissionStorageKey));
+			} catch {
+				return false;
+			}
+		}
+
+		function restorePendingSubmission() {
+			if (typeof sessionStorage === 'undefined') return;
+			try {
+				const savedSubmission = JSON.parse(sessionStorage.getItem(pendingSubmissionStorageKey) || 'null');
+				if (!savedSubmission) return;
+				if (savedSubmission.scope !== sessionScope) {
+					sessionStorage.removeItem(pendingSubmissionStorageKey);
+					return;
+				}
+				if (typeof savedSubmission.authorName !== 'string' || typeof savedSubmission.content !== 'string' || typeof savedSubmission.requestId !== 'string') {
+					sessionStorage.removeItem(pendingSubmissionStorageKey);
+					return;
+				}
+				const { scope, ...request } = savedSubmission;
+				pendingSubmission = request;
+				persistPendingSubmission();
+				form.elements.authorName.value = request.authorName;
+				form.elements.content.value = request.content;
+				form.elements.authorName.disabled = true;
+				form.elements.content.disabled = true;
+				submitButton.textContent = '同じ投稿を再試行';
+				showRefreshAction(status, '前回の送信結果を確認できません。投稿一覧を確認してください。同じ送信IDで再試行するため、重複登録されません。', '', '投稿一覧を更新しました。必要なら同じ投稿を再試行してください。');
+			} catch {}
+		}
+
+		submitButton.disabled = true;
+		const sessionScopeReady = fetch('/api/session-context', { cache: 'no-store' })
+			.then(async (response) => {
+				const payload = await response.json().catch(() => ({}));
+				if (!response.ok || typeof payload.submissionScope !== 'string' || !payload.submissionScope) {
+					throw new Error(payload.error || 'ログイン情報を確認できませんでした。');
+				}
+				sessionScope = payload.submissionScope;
+				restorePendingSubmission();
+				submitButton.disabled = false;
+				return true;
+			})
+			.catch((error) => {
+				showStatus(status, error.message || 'ログイン情報を確認できませんでした。', 'error');
+				return false;
+			});
+
+		const logoutForm = document.querySelector?.('form[action="/logout"]');
+		if (logoutForm) {
+			logoutForm.addEventListener('submit', (event) => {
+				if (pendingSubmission || hasStoredPendingSubmission()) {
+					if (window.confirm('送信結果が未確定の投稿があります。OK: ログアウトをやめて、この画面で同じ投稿を再試行する。キャンセル: 保留中の投稿を破棄してログアウトする。')) {
+						event.preventDefault();
+						return;
+					}
+					pendingSubmission = null;
+					persistPendingSubmission();
+				}
+			});
+		}
+
+		function renderTopics() {
+			topicList.replaceChildren();
+			const topics = shuffleTopics(topicsCache);
+			if (topics.length === 0) {
+				const emptyItem = document.createElement('li');
+				emptyItem.textContent = 'まだトピックはありません。';
+				topicList.append(emptyItem);
+				return;
+			}
+
+			for (const topic of topics) {
+				const item = document.createElement('li');
+				const author = document.createElement('strong');
+				const content = document.createElement('p');
+				author.textContent = topic.authorName;
+				content.textContent = topic.content;
+				item.append(author, content);
+				topicList.append(item);
+			}
+		}
+
+		function renderDeleteCandidates(topics, authorName, searchId) {
+			deleteTopicList.replaceChildren();
+			const candidates = topics;
+			if (candidates.length === 0) {
+				const emptyItem = document.createElement('li');
+				emptyItem.textContent = 'その投稿者名のトピックは見つかりませんでした。';
+				deleteTopicList.append(emptyItem);
+				return;
+			}
+
+			for (const topic of candidates) {
+				const item = document.createElement('li');
+				const author = document.createElement('strong');
+				const content = document.createElement('p');
+				const deleteButton = document.createElement('button');
+				author.textContent = `投稿者: ${topic.authorName}`;
+				content.textContent = topic.content;
+				deleteButton.type = 'button';
+				deleteButton.textContent = 'このトピックを削除';
+				deleteButton.addEventListener('click', async () => {
+					if (searchId !== latestSearchId || activeSearchName !== authorName) return;
+					const confirmation = `投稿者: ${topic.authorName}\n\n${topic.content}\n\nこのトピックを削除します。よろしいですか？`;
+					if (!window.confirm(confirmation)) return;
+					deleteButton.disabled = true;
+					showStatus(deleteStatus, '削除しています…');
+					let deleteResponseReceived = false;
+					try {
+						const response = await fetch(`/api/topics/${encodeURIComponent(topic.id)}`, {
+							method: 'DELETE',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ authorName })
+						});
+						deleteResponseReceived = true;
+						const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
+						if (!response.ok) {
+							const error = new Error(payload.error || '削除できませんでした。');
+							error.status = response.status;
+							throw error;
+						}
+						try {
+							await loadTopics();
+							if (searchId !== latestSearchId || activeSearchName !== authorName) return;
+							const refreshed = await searchTopicsByName(authorName, { background: true, expectedSearchId: searchId });
+							if (refreshed && searchId === latestSearchId && activeSearchName === authorName) {
+								showStatus(deleteStatus, 'トピックを削除しました。', 'success');
+							}
+						} catch {
+							if (searchId === latestSearchId && activeSearchName === authorName) {
+								showRefreshAction(deleteStatus, 'トピックは削除されましたが、一覧を更新できませんでした。', authorName, '一覧を更新しました。', { userSearchId: searchId });
+							}
+						}
+					} catch (error) {
+						if (searchId === latestSearchId && activeSearchName === authorName) {
+							if (!deleteResponseReceived || error.status >= 500) {
+								showRefreshAction(deleteStatus, '削除結果を確認できません。削除された可能性があります。一覧を再読み込みしてください。', authorName, '削除結果を確認しました。', { userSearchId: searchId });
+							} else {
+								showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
+								deleteButton.disabled = false;
+							}
+						}
+					}
+				});
+				item.append(author, content, deleteButton);
+				deleteTopicList.append(item);
+			}
 		}
 
 		async function loadTopics() {
@@ -36,74 +252,149 @@ if (typeof document !== 'undefined') {
 				throw error;
 			}
 			if (loadId !== latestLoadId) return;
-			if (!response.ok) {
-				throw new Error(payload.error || 'トピックを読み込めませんでした。');
-			}
-			if (!Array.isArray(payload.topics)) {
-				throw new Error('トピック一覧の形式が正しくありません。');
-			}
+			if (!response.ok) throw new Error(payload.error || 'トピックを読み込めませんでした。');
+			if (!Array.isArray(payload.topics)) throw new Error('トピック一覧の形式が正しくありません。');
+			topicsCache = payload.topics;
+			renderTopics();
+		}
 
-			topicList.replaceChildren();
-			const topics = shuffleTopics(payload.topics);
-			if (topics.length === 0) {
-				const emptyItem = document.createElement('li');
-				emptyItem.textContent = 'まだトピックはありません。';
-				topicList.append(emptyItem);
-				return;
+		async function searchTopicsByName(authorName, { background = false, expectedSearchId } = {}) {
+			let searchId = expectedSearchId;
+			if (background) {
+				if (searchId !== latestSearchId || activeSearchName !== authorName) return false;
+			} else {
+				searchId = ++latestSearchId;
+				activeSearchName = authorName;
+				latestBackgroundSearchId += 1;
+				searchButton.disabled = true;
+				deleteTopicList.replaceChildren();
+				showStatus(deleteStatus, '検索しています…');
 			}
-
-			for (const topic of topics) {
-				const item = document.createElement('li');
-				const author = document.createElement('strong');
-				author.textContent = topic.authorName;
-				const content = document.createElement('p');
-				content.textContent = topic.content;
-				item.append(author, content);
-				topicList.append(item);
+			const backgroundSearchId = background ? ++latestBackgroundSearchId : null;
+			const isCurrentSearch = () => searchId === latestSearchId && activeSearchName === authorName &&
+				(!background || backgroundSearchId === latestBackgroundSearchId);
+			try {
+				const response = await fetch('/api/topics/search', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ authorName })
+				});
+				const payload = await response.json().catch(() => ({}));
+				if (!isCurrentSearch()) return false;
+				if (!response.ok) throw new Error(payload.error || 'トピックを検索できませんでした。');
+				if (!Array.isArray(payload.topics)) throw new Error('検索結果の形式が正しくありません。');
+				renderDeleteCandidates(payload.topics, authorName, searchId);
+				if (isCurrentSearch()) {
+					if (payload.topics.length === 0) {
+						showStatus(deleteStatus, '該当するトピックはありません。');
+					} else {
+						showStatus(deleteStatus, `${payload.topics.length}件のトピックが見つかりました。`, 'success');
+					}
+				}
+				return true;
+			} catch (error) {
+				if (!isCurrentSearch()) return false;
+				throw error;
+			} finally {
+				if (!background && isCurrentSearch()) searchButton.disabled = false;
 			}
 		}
 
+		deleteSearchForm.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const authorName = deleteNameInput.value.trim();
+			if (!authorName) return;
+			const searchRequest = searchTopicsByName(authorName);
+			const searchId = latestSearchId;
+			try {
+				await searchRequest;
+			} catch (error) {
+				if (searchId === latestSearchId) showStatus(deleteStatus, error.message || '検索に失敗しました。', 'error');
+			}
+		});
+
+		// 投稿保存
 		form.addEventListener('submit', async (event) => {
 			event.preventDefault();
-			showStatus('', '');
+			showStatus(status, '');
 			submitButton.disabled = true;
-			const submittedContent = form.elements.content.value;
-
+			const authorInput = form.elements.authorName;
+			const contentInput = form.elements.content;
+			const formSnapshot = { authorName: authorInput.value, content: contentInput.value };
+			if (!await sessionScopeReady) {
+				submitButton.disabled = false;
+				return;
+			}
+			const submitted = pendingSubmission
+				? { authorName: pendingSubmission.authorName, content: pendingSubmission.content }
+				: formSnapshot;
+			if (!pendingSubmission || pendingSubmission.authorName !== submitted.authorName || pendingSubmission.content !== submitted.content) {
+				pendingSubmission = { ...submitted, requestId: createRequestId() };
+				persistPendingSubmission();
+			}
+			const request = pendingSubmission;
+			const searchIdAtSubmit = latestSearchId;
+			const searchNameAtSubmit = activeSearchName;
+			authorInput.disabled = true;
+			contentInput.disabled = true;
+			let responseReceived = false;
 			try {
 				const response = await fetch('/api/topics', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						authorName: form.elements.authorName.value,
-						content: submittedContent
-					})
+					body: JSON.stringify(request)
 				});
+				responseReceived = true;
 				const payload = await response.json().catch(() => ({}));
 				if (!response.ok) {
-					throw new Error(payload.error || '投稿を保存できませんでした。');
+					const error = new Error(payload.error || '投稿を保存できませんでした。');
+					error.status = response.status;
+					throw error;
 				}
-
-				if (form.elements.content.value === submittedContent) {
-					form.elements.content.value = '';
-				}
+				pendingSubmission = null;
+				persistPendingSubmission();
+				authorInput.disabled = false;
+				contentInput.disabled = false;
+				submitButton.textContent = '送信';
+				if (contentInput.value === request.content) contentInput.value = '';
+				showStatus(status, '投稿を保存しました。', 'success');
 				try {
 					await loadTopics();
-					showStatus('投稿を保存しました。', 'success');
+					if (searchNameAtSubmit && latestSearchId === searchIdAtSubmit && activeSearchName === searchNameAtSubmit) {
+						await searchTopicsByName(searchNameAtSubmit, { background: true, expectedSearchId: searchIdAtSubmit });
+					}
 				} catch {
-					showStatus('投稿は保存されましたが、一覧を更新できませんでした。ページを再読み込みしてください。', 'error');
+					const searchStillCurrent = latestSearchId === searchIdAtSubmit && activeSearchName === searchNameAtSubmit;
+					const currentSearchName = searchStillCurrent ? searchNameAtSubmit : '';
+					const searchContext = searchStillCurrent && currentSearchName ? { userSearchId: searchIdAtSubmit } : null;
+					showRefreshAction(status, '投稿は保存されましたが、一覧を更新できませんでした。', currentSearchName, '一覧を更新しました。', searchContext);
 				}
 			} catch (error) {
-				const message = error instanceof TypeError
-					? '通信が切れたため送信結果を確認できません。保存済みの可能性があります。投稿一覧を確認してください。'
-					: error.message || '送信に失敗しました。入力内容を確認してください。';
-				showStatus(message, 'error');
+				if (!responseReceived || error.status >= 500) {
+					submitButton.textContent = '同じ投稿を再試行';
+					showRefreshAction(
+						status,
+						'送信結果を確認できません。保存済みの可能性があります。投稿一覧を確認してください。同じ送信IDで再試行するため、重複登録されません。',
+						'',
+						'投稿一覧を更新しました。入力内容を確認し、必要なら同じ投稿を再試行してください。'
+					);
+				} else if (error.status === 401) {
+					submitButton.textContent = '同じ投稿を再試行';
+					persistPendingSubmission();
+					showStatus(status, '認証が必要です。再ログイン後、同じ投稿を再試行してください。', 'error');
+				} else {
+					pendingSubmission = null;
+					persistPendingSubmission();
+					authorInput.disabled = false;
+					contentInput.disabled = false;
+					submitButton.textContent = '送信';
+					showStatus(status, error.message || '投稿に失敗しました。', 'error');
+				}
 			} finally {
 				submitButton.disabled = false;
 			}
 		});
 
-		loadTopics().catch((error) => {
-			showStatus(error.message || 'トピックを読み込めませんでした。', 'error');
-		});
+		loadTopics().catch((error) => showStatus(status, error.message || 'トピックを読み込めませんでした。', 'error'));
 	}
 }

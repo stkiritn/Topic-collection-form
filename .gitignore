@@ -2,3 +2,4 @@ node_modules/
 frontend/db/app.sqlite
 frontend/db/app.sqlite-shm
 frontend/db/app.sqlite-wal
+.env

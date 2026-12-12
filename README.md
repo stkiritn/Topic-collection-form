@@ -1,36 +1,26 @@
-# Topic-collection-form
+# トピック収集フォーム
 
-## Login and production proxy settings
+ログインした利用者がトピックを投稿し、共有一覧で確認できるWebアプリケーションです。
 
-Login is locked for 20 minutes after five consecutive incorrect guesses from
-the same client IP. A successful login clears that IP's failed-attempt count.
-Changing the client IP gives it a separate attempt budget. Lockout state is
-checked through `/api/login-status`; URL parameters cannot create a lockout.
-Session and attempt data are held in memory, so this setup is for one
-application process. Multiple instances require both a shared session store
-and a shared attempt limiter store.
+## 必要な環境
 
-In production, the session cookie is marked `Secure`. Set
-`TRUSTED_PROXY_IPS` to a comma-separated list of the TLS proxy's exact IP
-addresses or CIDRs. The proxy must set `X-Forwarded-Proto: https` and overwrite
-`X-Forwarded-For` with the client address. Keep the app listener private so
-clients cannot bypass that proxy. Production startup fails if the trusted proxy
-list is missing. Development does not trust forwarded headers.
+- Node.js 22.13.0以上（または23.4.0以上）
+- npm
 
-The session stores a version derived from `APP_PASSWORD` and `SESSION_SECRET`.
-For password rotation, update the value on every worker and remove all old
-workers from service; workers with the new value reject previously issued
-sessions. Restarting all workers also clears the current in-memory sessions.
+## 画面の操作
 
-## Shared topics
+1. ログイン画面でパスワードを入力し、ログインします。
+2. トピック投稿ページの投稿者名欄を入力または修正します（50文字以内）。
+3. トピック欄に投稿内容を入力します（500文字以内）。投稿者名とトピックのどちらも空欄では送信できません。
+4. 送信ボタンを押します。保存に成功すると、投稿内容が共有一覧に追加されます。一覧はページを開いたときと投稿後に読み込まれ、表示順は並べ替えられます。
+5. 利用を終えるときはログアウトボタンを押します。
 
-The protected display page posts topics to `POST /api/topics` and loads the
-shared list from `GET /api/topics`. Each record stores an author name and topic
-text in `frontend/db/app.sqlite`. The author name starts as `匿名`; names are
-limited to 50 characters and topic text to 500. Blank values are rejected.
-The page shuffles the loaded list before rendering it, while the database keeps
-the saved records for later page loads. SQLite is provided by Node.js, so the
-runtime must be Node.js 22.13.0 or newer. Development uses the ignored local
-file `frontend/db/app.sqlite`; production must set `TOPIC_DATABASE_PATH` to a
-database file on persistent storage. The database file is excluded from Git.
-Set `PORT` to change the HTTP listener port.
+投稿はSQLiteデータベース `frontend/db/app.sqlite` に保存され、サーバーを再起動しても残ります。このローカルデータベースファイルはGitの管理対象外です。
+
+## ログイン試行の制限
+
+同じクライアントIPアドレスからパスワードを5回連続で間違えると、そのIPアドレスからのログインは20分間ロックされます。ログインに成功すると、そのIPアドレスの失敗回数はリセットされます。IPアドレスが異なる場合は別々に数えます。ロック状態は `/api/login-status` で確認され、URLパラメーターからロックを発生させることはできません。
+
+ログイン試行回数とセッションはメモリー上に保持されます。そのため、この構成はアプリケーションのプロセスが1つの場合を想定しています。複数プロセスや複数インスタンスで運用する場合は、セッションストアとログイン試行制限ストアの両方を共有ストレージに切り替えてください。
+
+各トピックには投稿者名と本文が保存されます。投稿者名は50文字以内、本文は500文字以内で、空欄は登録できません。

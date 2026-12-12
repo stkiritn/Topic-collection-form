@@ -12,3 +12,8 @@ main > section:first-of-type { border-top: 4px solid var(--green); }
 main > form[action="/logout"] { display: flex; justify-content: flex-end; }
 main > form[action="/logout"] button { background: #586b64; }
 main > form[action="/logout"] button:hover { background: #3f514a; }
+#delete-topic-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+#delete-topic-list li { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fbfdfb; }
+#delete-topic-list li p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#delete-topic-list button { background: #a63b32; }
+#delete-topic-list button:hover:not(:disabled) { background: #842d26; }

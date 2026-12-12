@@ -1,17 +1,17 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ja">
 	<head>
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
-		<link rel="stylesheet" href="../src/css/base.css">
-		<link rel="stylesheet" href="../src/css/topics.css">
+		<link rel="stylesheet" href="/css/base.css">
+		<link rel="stylesheet" href="/css/topics.css">
 		<title>トピック投稿</title>
 	</head>
 	<body>
 		<main>
 			<h1>トピック投稿</h1>
 			<section aria-labelledby="topic-form-title">
-				<h2 id="topic-form-title">トピックを送信</h2>
+				<h2 id="topic-form-title">トピックを投稿</h2>
 				<form id="topic-form" method="post" action="/api/topics">
 					<label for="author-name">投稿者名</label>
 					<input id="author-name" name="authorName" type="text" value="匿名" maxlength="50" required>
@@ -19,11 +19,22 @@
 					<textarea id="topic-content" name="content" rows="4" maxlength="500" required></textarea>
 					<button type="submit">送信</button>
 				</form>
-				<p id="topic-status" role="status" aria-live="polite"></p>
+				<div id="topic-status" role="status" aria-live="polite"></div>
 			</section>
 			<section aria-labelledby="topics-title">
 				<h2 id="topics-title">みんなのトピック</h2>
 				<ul id="topic-list"></ul>
+			</section>
+			<section aria-labelledby="delete-topics-title">
+				<h2 id="delete-topics-title">自分のトピックを削除</h2>
+				<p>投稿時に入力した投稿者名を入力すると、その名前で投稿したトピックが表示されます。</p>
+				<form id="topic-delete-search-form">
+					<label for="delete-author-name">投稿者名</label>
+					<input id="delete-author-name" name="authorName" type="text" maxlength="50" autocomplete="off" required>
+					<button type="submit">トピックを検索</button>
+				</form>
+				<div id="delete-status" role="status" aria-live="polite"></div>
+				<ul id="delete-topic-list"></ul>
 			</section>
 			<form action="/logout" method="post">
 				<button type="submit">ログアウト</button>

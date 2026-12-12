@@ -49,6 +49,14 @@ app.use(session({
   }
 }));
 
+app.get('/api/session-context', requireAuth, (req, res) => {
+  if (typeof req.session.submissionScope !== 'string') {
+    req.session.submissionScope = crypto.randomUUID();
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ submissionScope: req.session.submissionScope });
+});
+
 // 1. 公開フォルダ（index.html, css, js など）の静的配信
 app.use(express.static(path.join(__dirname, 'src')));
 app.use('/api/topics', requireAuth, topicRoutes);
@@ -80,6 +88,7 @@ app.post('/login', (req, res) => {
       if (err) return res.status(500).send('サーバーエラー');
       req.session.authenticated = true; // requireAuth.js と名前を揃える
       req.session.authVersion = getCurrentAuthVersion();
+      req.session.submissionScope = crypto.randomUUID();
       return res.redirect('/display');  // 専用ページへ遷移
     });
   } else {
@@ -124,4 +133,11 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 
 const port = Number(process.env.PORT || 3000);
 topicStore.initialize();
-app.listen(port, () => console.log(`Server running on http://localhost:${port}`));
+const server = app.listen(port, () => {
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
+  console.log(`Server running on http://localhost:${actualPort}`);
+  if (typeof process.send === 'function') {
+    process.send({ type: 'server-ready', port: actualPort });
+  }
+});
