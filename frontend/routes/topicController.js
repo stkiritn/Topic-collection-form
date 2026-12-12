@@ -34,15 +34,26 @@ function createTopicController(topicStore) {
 			if (!validation.ok) {
 				return res.status(400).json({ error: validation.error });
 			}
-			const requestId = typeof req.body.requestId === 'string' ? req.body.requestId.trim() : null;
+			const hasRequestId = Object.hasOwn(req.body, 'requestId');
+			if (hasRequestId && typeof req.body.requestId !== 'string') {
+				return res.status(400).json({ error: '送信IDが不正です。' });
+			}
+			const requestId = hasRequestId ? req.body.requestId.trim() : null;
 			if (requestId !== null && !/^[A-Za-z0-9-]{1,100}$/.test(requestId)) {
 				return res.status(400).json({ error: '送信IDが不正です。' });
 			}
 
 			try {
 				const topic = topicStore.saveTopic(validation.topic.authorName, validation.topic.content, requestId);
-				return res.status(201).json({ topic });
-			} catch {
+				if (topic.deleted) {
+					return res.status(410).json({ error: 'この送信は処理済みですが、投稿はすでに削除されています。再送しても復元されません。' });
+				}
+				const savedTopic = { id: topic.id, authorName: topic.authorName, content: topic.content };
+				return res.status(topic.replayed ? 200 : 201).json({ topic: savedTopic });
+			} catch (error) {
+				if (error.code === 'REQUEST_ID_CONFLICT') {
+					return res.status(409).json({ error: 'この送信IDは別の投稿ですでに使用されています。' });
+				}
 				return res.status(500).json({ error: '投稿を保存できませんでした。時間をおいて再度お試しください。' });
 			}
 		},

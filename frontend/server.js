@@ -49,6 +49,14 @@ app.use(session({
   }
 }));
 
+app.get('/api/session-context', requireAuth, (req, res) => {
+  if (typeof req.session.submissionScope !== 'string') {
+    req.session.submissionScope = crypto.randomUUID();
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ submissionScope: req.session.submissionScope });
+});
+
 // 1. 公開フォルダ（index.html, css, js など）の静的配信
 app.use(express.static(path.join(__dirname, 'src')));
 app.use('/api/topics', requireAuth, topicRoutes);
@@ -80,6 +88,7 @@ app.post('/login', (req, res) => {
       if (err) return res.status(500).send('サーバーエラー');
       req.session.authenticated = true; // requireAuth.js と名前を揃える
       req.session.authVersion = getCurrentAuthVersion();
+      req.session.submissionScope = crypto.randomUUID();
       return res.redirect('/display');  // 専用ページへ遷移
     });
   } else {
