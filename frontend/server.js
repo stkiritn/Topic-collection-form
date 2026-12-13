@@ -24,7 +24,7 @@ app.set('trust proxy', isProduction ? trustedProxyIps : false);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-const loginAttemptLimiter = createLoginAttemptLimiter();
+const loginAttemptLimiter = createLoginAttemptLimiter({ maxAttempts: 10 });
 app.get('/api/login-status', (req, res) => {
   const status = loginAttemptLimiter.getStatus(req.ip);
   res.set('Cache-Control', 'no-store');
@@ -38,9 +38,10 @@ app.get('/api/login-status', (req, res) => {
 });
 
 // セッション設定
+const sessionStore = new RevocableMemoryStore();
 app.use(session({
   secret: process.env.SESSION_SECRET,
-  store: new RevocableMemoryStore(),
+  store: sessionStore,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -50,6 +51,10 @@ app.use(session({
     maxAge: 1000 * 60 * 60 * 72 // 3日間
   }
 }));
+app.use((req, res, next) => {
+  sessionStore.bindRequest(req, res);
+  next();
+});
 
 app.get('/api/session-context', requireAuth, (req, res) => {
   if (typeof req.session.submissionScope !== 'string') {

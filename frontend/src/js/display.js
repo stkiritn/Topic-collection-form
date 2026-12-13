@@ -207,8 +207,9 @@ if (typeof document !== 'undefined') {
 						}
 						updateTopicAccessView(payload.topicListUnlocked);
 						canLoadList = payload.topicListUnlocked;
-					} catch {
+					} catch (error) {
 						// The author search below remains independently authorized.
+						failures.push(`セッション確認: ${error.message || '現在の状態を確認できませんでした。'}`);
 					}
 				}
 				if (canLoadList) {
