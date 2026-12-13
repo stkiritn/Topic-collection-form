@@ -12,15 +12,14 @@ const topicStore = require('./db');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
-const isRender = process.env.RENDER === 'true';
 const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS || '')
   .split(',')
   .map((ip) => ip.trim())
   .filter(Boolean);
-if (isProduction && !isRender && trustedProxyIps.length === 0) {
+if (isProduction && trustedProxyIps.length === 0) {
   throw new Error('TRUSTED_PROXY_IPS must list the trusted TLS proxy IPs or CIDRs in production');
 }
-app.set('trust proxy', isProduction ? (isRender ? 1 : trustedProxyIps) : false);
+app.set('trust proxy', isProduction ? trustedProxyIps : false);
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
