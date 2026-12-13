@@ -1,6 +1,5 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { createClient } = require('@libsql/client');
 const { createHash } = require('node:crypto');
 
 const DEFAULT_DATABASE_PATH = path.join(__dirname, 'app.sqlite');
@@ -10,18 +9,42 @@ function hashTopicPayload(authorName, content) {
 }
 
 function getClientConfig(databasePath) {
+	// An explicit path is used by isolated tests and migration tooling; it must
+	// never be silently redirected to an environment-configured remote DB.
+	if (databasePath) {
+		return { url: pathToFileURL(path.resolve(databasePath)).href, remote: false };
+	}
+
 	const remoteUrl = process.env.LIBSQL_URL?.trim();
 	if (remoteUrl) {
 		const authToken = process.env.LIBSQL_AUTH_TOKEN?.trim();
-		return { url: remoteUrl, ...(authToken ? { authToken } : {}) };
+		return { url: remoteUrl, ...(authToken ? { authToken } : {}), remote: true };
 	}
 
-	const resolvedPath = databasePath || process.env.TOPIC_DATABASE_PATH ||
+	const resolvedPath = process.env.TOPIC_DATABASE_PATH ||
 		(process.env.NODE_ENV === 'production' ? null : DEFAULT_DATABASE_PATH);
 	if (!resolvedPath) {
 		throw new Error('Set LIBSQL_URL or TOPIC_DATABASE_PATH to configure the topic database');
 	}
-	return { url: pathToFileURL(path.resolve(resolvedPath)).href };
+	return { url: pathToFileURL(path.resolve(resolvedPath)).href, remote: false };
+}
+
+function createConfiguredClient(config) {
+	if (config.remote) {
+		// The root/node entrypoint eagerly loads the native SQLite binding. Use
+		// the HTTP-only entrypoint for remote databases so Windows ARM64 does not
+		// need an unavailable local native binary just to connect remotely.
+		const { remote, ...clientConfig } = config;
+		return require('@libsql/client/http').createClient(clientConfig);
+	}
+
+	if (process.platform === 'win32' && process.arch === 'arm64') {
+		throw new Error(
+			'Local SQLite through @libsql/client is not available on Windows ARM64. Set LIBSQL_URL to a remote libSQL database or use x64 Node.js.'
+		);
+	}
+	const { remote, ...clientConfig } = config;
+	return require('@libsql/client/node').createClient(clientConfig);
 }
 
 async function withWriteTransaction(client, operation) {
@@ -41,7 +64,7 @@ async function withWriteTransaction(client, operation) {
 }
 
 async function createDatabase(databasePath) {
-	const client = createClient(getClientConfig(databasePath));
+	const client = createConfiguredClient(getClientConfig(databasePath));
 	try {
 		await client.execute(`
 			CREATE TABLE IF NOT EXISTS topics (

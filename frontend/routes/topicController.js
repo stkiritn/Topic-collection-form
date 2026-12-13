@@ -34,12 +34,11 @@ function createTopicController(topicStore) {
 			if (!validation.ok) {
 				return res.status(400).json({ error: validation.error });
 			}
-			const hasRequestId = Object.hasOwn(req.body, 'requestId');
-			if (hasRequestId && typeof req.body.requestId !== 'string') {
+			if (!Object.hasOwn(req.body, 'requestId') || typeof req.body.requestId !== 'string') {
 				return res.status(400).json({ error: '送信IDが不正です。' });
 			}
-			const requestId = hasRequestId ? req.body.requestId.trim() : null;
-			if (requestId !== null && !/^[A-Za-z0-9-]{1,100}$/.test(requestId)) {
+			const requestId = req.body.requestId.trim();
+			if (!/^[A-Za-z0-9-]{1,100}$/.test(requestId)) {
 				return res.status(400).json({ error: '送信IDが不正です。' });
 			}
 

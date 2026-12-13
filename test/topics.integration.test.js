@@ -8,6 +8,7 @@ const { once } = require('node:events');
 const test = require('node:test');
 
 const root = path.join(__dirname, '..');
+const supportsLocalLibsql = !(process.platform === 'win32' && process.arch === 'arm64');
 
 async function getFreePort() {
 	const listener = net.createServer();
@@ -32,7 +33,10 @@ async function waitForServer(child, url, getOutput) {
 	throw new Error(`Server did not start: ${getOutput()}`);
 }
 
-test('authenticated users can save, retrieve, and reload shared topics over HTTP', { timeout: 20_000 }, async (t) => {
+test('authenticated users can save, retrieve, and reload shared topics over HTTP', {
+	timeout: 20_000,
+	skip: !supportsLocalLibsql
+}, async (t) => {
 	const port = await getFreePort();
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'topic-http-test-'));
 	const databasePath = path.join(directory, 'topics.sqlite');
@@ -44,6 +48,8 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 			APP_PASSWORD: 'test-password',
 			TOPIC_LIST_PIN: 'test-list-pin',
 			SESSION_SECRET: 'test-session-secret',
+			LIBSQL_URL: '',
+			LIBSQL_AUTH_TOKEN: '',
 			TOPIC_DATABASE_PATH: databasePath,
 			PORT: String(port),
 			NODE_ENV: 'test'
@@ -110,7 +116,7 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 	const saved = await fetch(`${baseUrl}/api/topics`, {
 		method: 'POST',
 		headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
-		body: JSON.stringify({ authorName: '花子', content: 'おすすめの本' })
+		body: JSON.stringify({ authorName: '花子', content: 'おすすめの本', requestId: 'http-test-save-1' })
 	});
 	assert.equal(saved.status, 201);
 	assert.equal((await saved.json()).topic.authorName, '花子');

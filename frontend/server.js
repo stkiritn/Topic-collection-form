@@ -12,6 +12,7 @@ const topicStore = require('./db');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
+const isRender = process.env.RENDER === 'true';
 const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS || '')
   .split(',')
   .map((ip) => ip.trim())
