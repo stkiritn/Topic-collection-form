@@ -8,28 +8,28 @@ function getAdminName() {
 
 function createTopicController(topicStore) {
 	return {
-		listTopics(_req, res) {
+		async listTopics(_req, res) {
 			try {
-				return res.json({ topics: topicStore.getTopics() });
+				return res.json({ topics: await topicStore.getTopics() });
 			} catch {
 				return res.status(500).json({ error: '投稿一覧を読み込めませんでした。時間をおいて再度お試しください。' });
 			}
 		},
-		searchTopics(req, res) {
+		async searchTopics(req, res) {
 			const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
 			if (!authorName || Array.from(authorName).length > MAX_AUTHOR_NAME_LENGTH) {
 				return res.status(400).json({ error: '投稿者名を入力してください。' });
 			}
 
 			try {
-				const topics = topicStore.getTopics();
+				const topics = await topicStore.getTopics();
 				const isAdmin = getAdminName() && authorName === getAdminName();
 				return res.json({ topics: isAdmin ? topics : topics.filter((topic) => topic.authorName === authorName) });
 			} catch {
 				return res.status(500).json({ error: 'トピックを検索できませんでした。' });
 			}
 		},
-		createTopic(req, res) {
+		async createTopic(req, res) {
 			const validation = validateTopic(req.body);
 			if (!validation.ok) {
 				return res.status(400).json({ error: validation.error });
@@ -44,7 +44,7 @@ function createTopicController(topicStore) {
 			}
 
 			try {
-				const topic = topicStore.saveTopic(validation.topic.authorName, validation.topic.content, requestId);
+				const topic = await topicStore.saveTopic(validation.topic.authorName, validation.topic.content, requestId);
 				if (topic.deleted) {
 					return res.status(410).json({ error: 'この送信は処理済みですが、投稿はすでに削除されています。再送しても復元されません。' });
 				}
@@ -57,7 +57,7 @@ function createTopicController(topicStore) {
 				return res.status(500).json({ error: '投稿を保存できませんでした。時間をおいて再度お試しください。' });
 			}
 		},
-		deleteTopic(req, res) {
+		async deleteTopic(req, res) {
 			const idText = req.params.id;
 			const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
 
@@ -71,8 +71,8 @@ function createTopicController(topicStore) {
 			try {
 				const adminName = getAdminName();
 				const deleted = adminName && authorName === adminName
-					? topicStore.deleteAnyTopic(Number(idText))
-					: topicStore.deleteTopic(Number(idText), authorName);
+					? await topicStore.deleteAnyTopic(Number(idText))
+					: await topicStore.deleteTopic(Number(idText), authorName);
 				if (!deleted) {
 					return res.status(403).json({ error: '投稿者名が一致しないか、トピックが見つかりません。' });
 				}

@@ -1,26 +1,31 @@
 const { createDatabase } = require('./database');
 
-let database;
+let databasePromise;
 
 function getDatabase() {
-	if (!database) database = createDatabase();
-	return database;
+	if (!databasePromise) {
+		databasePromise = createDatabase().catch((error) => {
+			databasePromise = undefined;
+			throw error;
+		});
+	}
+	return databasePromise;
 }
 
 module.exports = {
 	initialize() {
-		getDatabase();
+		return getDatabase();
 	},
-	saveTopic(authorName, content, requestId) {
-		return getDatabase().saveTopic(authorName, content, requestId);
+	async saveTopic(authorName, content, requestId) {
+		return (await getDatabase()).saveTopic(authorName, content, requestId);
 	},
-	getTopics() {
-		return getDatabase().getTopics();
+	async getTopics() {
+		return (await getDatabase()).getTopics();
 	},
-	deleteTopic(id, authorName) {
-		return getDatabase().deleteTopic(id, authorName);
+	async deleteTopic(id, authorName) {
+		return (await getDatabase()).deleteTopic(id, authorName);
 	},
-	deleteAnyTopic(id) {
-		return getDatabase().deleteAnyTopic(id);
+	async deleteAnyTopic(id) {
+		return (await getDatabase()).deleteAnyTopic(id);
 	}
 };

@@ -143,15 +143,23 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 // app.use('/api/posts', requireAuth, postRoutes);
 
 const port = Number(process.env.PORT || 3000);
-topicStore.initialize();
-const onListening = () => {
-  const address = server.address();
-  const actualPort = typeof address === 'object' && address ? address.port : port;
-  console.log(`Server running on http://localhost:${actualPort}`);
-  if (typeof process.send === 'function') {
-    process.send({ type: 'server-ready', port: actualPort });
-  }
-};
-const server = isRender
-  ? app.listen(port, '0.0.0.0', onListening)
-  : app.listen(port, onListening);
+
+async function startServer() {
+	await topicStore.initialize();
+	const onListening = () => {
+		const address = server.address();
+		const actualPort = typeof address === 'object' && address ? address.port : port;
+		console.log(`Server running on http://localhost:${actualPort}`);
+		if (typeof process.send === 'function') {
+			process.send({ type: 'server-ready', port: actualPort });
+		}
+	};
+	const server = isRender
+		? app.listen(port, '0.0.0.0', onListening)
+		: app.listen(port, onListening);
+}
+
+startServer().catch((error) => {
+	console.error('Failed to initialize the topic database', error);
+	process.exitCode = 1;
+});

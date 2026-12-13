@@ -1,5 +1,6 @@
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+const { pathToFileURL } = require('node:url');
+const { createClient } = require('@libsql/client');
 const { createHash } = require('node:crypto');
 
 const DEFAULT_DATABASE_PATH = path.join(__dirname, 'app.sqlite');
@@ -8,16 +9,41 @@ function hashTopicPayload(authorName, content) {
 	return createHash('sha256').update(JSON.stringify([authorName, content])).digest('hex');
 }
 
-function createDatabase(databasePath) {
+function getClientConfig(databasePath) {
+	const remoteUrl = process.env.LIBSQL_URL?.trim();
+	if (remoteUrl) {
+		const authToken = process.env.LIBSQL_AUTH_TOKEN?.trim();
+		return { url: remoteUrl, ...(authToken ? { authToken } : {}) };
+	}
+
 	const resolvedPath = databasePath || process.env.TOPIC_DATABASE_PATH ||
 		(process.env.NODE_ENV === 'production' ? null : DEFAULT_DATABASE_PATH);
 	if (!resolvedPath) {
-		throw new Error('TOPIC_DATABASE_PATH must point to persistent storage in production');
+		throw new Error('Set LIBSQL_URL or TOPIC_DATABASE_PATH to configure the topic database');
 	}
+	return { url: pathToFileURL(path.resolve(resolvedPath)).href };
+}
 
-	const database = new DatabaseSync(resolvedPath);
+async function withWriteTransaction(client, operation) {
+	const transaction = await client.transaction('write');
 	try {
-		database.exec(`
+		const result = await operation(transaction);
+		await transaction.commit();
+		return result;
+	} catch (error) {
+		try {
+			await transaction.rollback();
+		} catch {}
+		throw error;
+	} finally {
+		transaction.close();
+	}
+}
+
+async function createDatabase(databasePath) {
+	const client = createClient(getClientConfig(databasePath));
+	try {
+		await client.execute(`
 			CREATE TABLE IF NOT EXISTS topics (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				author_name TEXT NOT NULL CHECK (length(trim(author_name)) BETWEEN 1 AND 50),
@@ -26,12 +52,12 @@ function createDatabase(databasePath) {
 				request_id TEXT
 			)
 		`);
-		const topicColumns = database.prepare('PRAGMA table_info(topics)').all();
-		if (!topicColumns.some((column) => column.name === 'request_id')) {
-			database.exec('ALTER TABLE topics ADD COLUMN request_id TEXT');
+		const topicColumns = await client.execute('PRAGMA table_info(topics)');
+		if (!topicColumns.rows.some((column) => column.name === 'request_id')) {
+			await client.execute('ALTER TABLE topics ADD COLUMN request_id TEXT');
 		}
-		database.exec('CREATE UNIQUE INDEX IF NOT EXISTS topics_request_id_unique ON topics(request_id)');
-		database.exec(`
+		await client.execute('CREATE UNIQUE INDEX IF NOT EXISTS topics_request_id_unique ON topics(request_id)');
+		await client.execute(`
 			CREATE TABLE IF NOT EXISTS topic_create_requests (
 				request_id TEXT PRIMARY KEY,
 				payload_hash TEXT NOT NULL,
@@ -40,74 +66,39 @@ function createDatabase(databasePath) {
 				created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 			)
 		`);
-		const legacyRequests = database.prepare(
+		const legacyRequests = await client.execute(
 			'SELECT id, request_id, author_name, content FROM topics WHERE request_id IS NOT NULL'
-		).all();
-		const insertCreateRequest = database.prepare(
-			'INSERT OR IGNORE INTO topic_create_requests (request_id, payload_hash, topic_id) VALUES (?, ?, ?)'
 		);
-		for (const legacyRequest of legacyRequests) {
-			insertCreateRequest.run(
-				legacyRequest.request_id,
-				hashTopicPayload(legacyRequest.author_name, legacyRequest.content),
-				legacyRequest.id
-			);
-		}
-
-		const insertTopic = database.prepare(
-			'INSERT INTO topics (author_name, content, request_id) VALUES (?, ?, ?) ON CONFLICT(request_id) DO NOTHING'
-		);
-		const getCreateRequest = database.prepare(
-			'SELECT payload_hash AS payloadHash, topic_id AS topicId, is_deleted AS isDeleted FROM topic_create_requests WHERE request_id = ?'
-		);
-		const recordCreateRequest = database.prepare(
-			'INSERT INTO topic_create_requests (request_id, payload_hash, topic_id) VALUES (?, ?, ?)'
-		);
-		const markRequestDeletedById = database.prepare(
-			'UPDATE topic_create_requests SET is_deleted = 1 WHERE topic_id = ?'
-		);
-		const markRequestDeletedByKey = database.prepare(
-			'UPDATE topic_create_requests SET is_deleted = 1 WHERE request_id = ?'
-		);
-		const getTopicById = database.prepare(
-			'SELECT id, author_name AS authorName, content FROM topics WHERE id = ?'
-		);
-		const deleteTopicByIdAndAuthor = database.prepare(
-			'DELETE FROM topics WHERE id = ? AND author_name = ?'
-		);
-		const deleteTopicById = database.prepare(
-			'DELETE FROM topics WHERE id = ?'
-		);
-		const getAllTopics = database.prepare(
-			'SELECT id, author_name AS authorName, content, created_at AS createdAt FROM topics ORDER BY id DESC'
-		);
-		function removeTopic(statement, parameters, id) {
-			database.exec('BEGIN IMMEDIATE');
-			try {
-				const result = statement.run(...parameters);
-				const deleted = Number(result.changes) > 0;
-				if (deleted) markRequestDeletedById.run(id);
-				database.exec('COMMIT');
-				return deleted;
-			} catch (error) {
-				database.exec('ROLLBACK');
-				throw error;
-			}
+		if (legacyRequests.rows.length) {
+			await client.batch(legacyRequests.rows.map((row) => ({
+				sql: 'INSERT OR IGNORE INTO topic_create_requests (request_id, payload_hash, topic_id) VALUES (?, ?, ?)',
+				args: [row.request_id, hashTopicPayload(row.author_name, row.content), row.id]
+			})), 'write');
 		}
 
 		return {
-			saveTopic(authorName, content, requestId = null) {
+			async saveTopic(authorName, content, requestId = null) {
 				if (!requestId) {
-					const result = insertTopic.run(authorName, content, null);
-					const topic = getTopicById.get(Number(result.lastInsertRowid));
-					if (!topic) throw new Error('Saved topic could not be retrieved');
-					return { ...topic, id: Number(topic.id), replayed: false, deleted: false };
+					const result = await client.execute({
+						sql: 'INSERT INTO topics (author_name, content, request_id) VALUES (?, ?, NULL)',
+						args: [authorName, content]
+					});
+					const topicId = Number(result.lastInsertRowid);
+					const topic = await client.execute({
+						sql: 'SELECT id, author_name AS authorName, content FROM topics WHERE id = ?',
+						args: [topicId]
+					});
+					if (!topic.rows[0]) throw new Error('Saved topic could not be retrieved');
+					return { ...topic.rows[0], id: Number(topic.rows[0].id), replayed: false, deleted: false };
 				}
 
-				database.exec('BEGIN IMMEDIATE');
-				try {
+				return withWriteTransaction(client, async (transaction) => {
 					const payloadHash = hashTopicPayload(authorName, content);
-					const priorRequest = getCreateRequest.get(requestId);
+					const priorResult = await transaction.execute({
+						sql: 'SELECT payload_hash AS payloadHash, topic_id AS topicId, is_deleted AS isDeleted FROM topic_create_requests WHERE request_id = ?',
+						args: [requestId]
+					});
+					const priorRequest = priorResult.rows[0];
 					if (priorRequest) {
 						if (priorRequest.payloadHash !== payloadHash) {
 							const error = new Error('Request ID was already used for a different topic');
@@ -116,50 +107,69 @@ function createDatabase(databasePath) {
 						}
 
 						let deleted = Number(priorRequest.isDeleted) === 1;
-						const topic = getTopicById.get(Number(priorRequest.topicId));
-						if (!topic) {
+						const topic = await transaction.execute({
+							sql: 'SELECT id FROM topics WHERE id = ?',
+							args: [priorRequest.topicId]
+						});
+						if (!topic.rows[0]) {
 							deleted = true;
-							markRequestDeletedByKey.run(requestId);
+							await transaction.execute({
+								sql: 'UPDATE topic_create_requests SET is_deleted = 1 WHERE request_id = ?',
+								args: [requestId]
+							});
 						}
-						database.exec('COMMIT');
 						return {
-							id: Number(priorRequest.topicId),
-							authorName,
-							content,
-							replayed: true,
-							deleted
+							id: Number(priorRequest.topicId), authorName, content,
+							replayed: true, deleted
 						};
 					}
 
-					const result = insertTopic.run(authorName, content, requestId);
-					const topicId = Number(result.lastInsertRowid);
-					recordCreateRequest.run(requestId, payloadHash, topicId);
-					database.exec('COMMIT');
+					const inserted = await transaction.execute({
+						sql: 'INSERT INTO topics (author_name, content, request_id) VALUES (?, ?, ?)',
+						args: [authorName, content, requestId]
+					});
+					const topicId = Number(inserted.lastInsertRowid);
+					await transaction.execute({
+						sql: 'INSERT INTO topic_create_requests (request_id, payload_hash, topic_id) VALUES (?, ?, ?)',
+						args: [requestId, payloadHash, topicId]
+					});
 					return { id: topicId, authorName, content, replayed: false, deleted: false };
-				} catch (error) {
-					database.exec('ROLLBACK');
-					throw error;
-				}
+				});
 			},
-			getTopics() {
-				return getAllTopics.all();
+			async getTopics() {
+				const result = await client.execute(
+					'SELECT id, author_name AS authorName, content, created_at AS createdAt FROM topics ORDER BY id DESC'
+				);
+				return result.rows.map((row) => ({ ...row, id: Number(row.id) }));
 			},
-			deleteTopic(id, authorName) {
-				return removeTopic(deleteTopicByIdAndAuthor, [id, authorName], id);
+			async deleteTopic(id, authorName) {
+				return removeTopic(client, 'DELETE FROM topics WHERE id = ? AND author_name = ?', [id, authorName], id);
 			},
-			deleteAnyTopic(id) {
-				return removeTopic(deleteTopicById, [id], id);
+			async deleteAnyTopic(id) {
+				return removeTopic(client, 'DELETE FROM topics WHERE id = ?', [id], id);
 			},
 			close() {
-				database.close();
+				client.close();
 			}
 		};
 	} catch (error) {
-		try {
-			database.close();
-		} catch {}
+		client.close();
 		throw error;
 	}
+}
+
+function removeTopic(client, sql, args, id) {
+	return withWriteTransaction(client, async (transaction) => {
+		const result = await transaction.execute({ sql, args });
+		const deleted = Number(result.rowsAffected) > 0;
+		if (deleted) {
+			await transaction.execute({
+				sql: 'UPDATE topic_create_requests SET is_deleted = 1 WHERE topic_id = ?',
+				args: [id]
+			});
+		}
+		return deleted;
+	});
 }
 
 module.exports = { createDatabase };
