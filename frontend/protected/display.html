@@ -24,7 +24,7 @@
 			<section id="topic-access-section" aria-labelledby="topic-access-title">
 				<h2 id="topic-access-title">みんなのトピックを見る</h2>
 				<p>投稿一覧用のアクセスコードを入力してください。</p>
-				<form id="topic-access-form">
+				<form id="topic-access-form" method="post" action="/api/topics/unlock">
 					<label for="topic-list-pin">アクセスコード</label>
 					<input id="topic-list-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required>
 					<button type="submit">投稿一覧を表示</button>

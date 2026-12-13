@@ -53,7 +53,14 @@ router.post('/unlock', (req, res) => {
 
 router.get('/', requireTopicListAccess, controller.listTopics);
 router.post('/', controller.createTopic);
-router.post('/search', controller.searchTopics);
+router.post('/search', (req, res, next) => {
+	const adminName = typeof process.env.TOPIC_ADMIN_NAME === 'string'
+		? process.env.TOPIC_ADMIN_NAME.trim()
+		: '';
+	const authorName = typeof req.body?.authorName === 'string' ? req.body.authorName.trim() : '';
+	if (adminName && authorName === adminName) return requireTopicListAccess(req, res, next);
+	return next();
+}, controller.searchTopics);
 router.delete('/:id', controller.deleteTopic);
 
 module.exports = router;

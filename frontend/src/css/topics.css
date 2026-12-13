@@ -37,7 +37,11 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
   grid-row: 1;
   display: grid;
   min-width: 0;
-  min-height: 70vh;
+	min-height: 0;
+	max-height: calc(100vh - 2 * clamp(20px, 5vw, 64px));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 24px 8px;
   place-content: center;
   text-align: center;
 }
@@ -90,7 +94,7 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
       max(16px, env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
   }
-  .topic-presentation-content { min-height: 72svh; }
+  .topic-presentation-content { max-height: calc(100svh - 2 * max(16px, env(safe-area-inset-top))); }
   #topic-presentation-text { font-size: clamp(1.75rem, 8vw, 3rem); }
   #topic-presentation-author {
     right: max(16px, env(safe-area-inset-right));
