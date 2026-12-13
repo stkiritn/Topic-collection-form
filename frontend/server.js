@@ -12,14 +12,15 @@ const topicStore = require('./db');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
+const isRender = process.env.RENDER === 'true';
 const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS || '')
   .split(',')
   .map((ip) => ip.trim())
   .filter(Boolean);
-if (isProduction && trustedProxyIps.length === 0) {
+if (isProduction && !isRender && trustedProxyIps.length === 0) {
   throw new Error('TRUSTED_PROXY_IPS must list the trusted TLS proxy IPs or CIDRs in production');
 }
-app.set('trust proxy', isProduction ? trustedProxyIps : false);
+app.set('trust proxy', isProduction ? (isRender ? 1 : trustedProxyIps) : false);
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
@@ -143,11 +144,14 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 
 const port = Number(process.env.PORT || 3000);
 topicStore.initialize();
-const server = app.listen(port, () => {
+const onListening = () => {
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
   console.log(`Server running on http://localhost:${actualPort}`);
   if (typeof process.send === 'function') {
     process.send({ type: 'server-ready', port: actualPort });
   }
-});
+};
+const server = isRender
+  ? app.listen(port, '0.0.0.0', onListening)
+  : app.listen(port, onListening);
