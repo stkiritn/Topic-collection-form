@@ -3,6 +3,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto'); 
 const session = require('express-session');
+const { RevocableMemoryStore } = require('./middleware/revocableMemoryStore');
 const requireAuth = require('./middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
 const { getCurrentAuthVersion } = require('./middleware/authVersion');
@@ -39,6 +40,7 @@ app.get('/api/login-status', (req, res) => {
 // セッション設定
 app.use(session({
   secret: process.env.SESSION_SECRET,
+  store: new RevocableMemoryStore(),
   resave: false,
   saveUninitialized: false,
   cookie: {
