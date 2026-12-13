@@ -54,7 +54,10 @@ app.get('/api/session-context', requireAuth, (req, res) => {
     req.session.submissionScope = crypto.randomUUID();
   }
   res.set('Cache-Control', 'no-store');
-  res.json({ submissionScope: req.session.submissionScope });
+  res.json({
+    submissionScope: req.session.submissionScope,
+    topicListUnlocked: req.session.topicListUnlocked === true
+  });
 });
 
 // 1. 公開フォルダ（index.html, css, js など）の静的配信

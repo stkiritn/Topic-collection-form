@@ -37,7 +37,7 @@ function element() {
 	};
 }
 
-async function createDisplayPage(fetch, { authorName = '初期投稿者', content = '初期本文', sessionStorage, confirm = () => true } = {}) {
+async function createDisplayPage(fetch, { authorName = '初期投稿者', content = '初期本文', sessionStorage, confirm = () => true, withTopicAccess = false } = {}) {
 	const form = element();
 	form.elements = { authorName: { value: authorName }, content: { value: content } };
 	const submitButton = element();
@@ -55,6 +55,27 @@ async function createDisplayPage(fetch, { authorName = '初期投稿者', conten
 		'delete-status': element(),
 		'delete-topic-list': element()
 	};
+	if (withTopicAccess) {
+		Object.assign(elements, {
+			'topic-access-form': element(),
+			'topic-access-section': element(),
+			'topic-access-status': element(),
+			'topic-list-pin': { value: '' },
+			'topic-section': element(),
+			'delete-section': element(),
+			'topic-fullscreen-open': element(),
+			'topic-presentation': element(),
+			'topic-presentation-text': element(),
+			'topic-presentation-author': element(),
+			'topic-presentation-count': element(),
+			'topic-previous': element(),
+			'topic-next': element(),
+			'topic-fullscreen-close': element()
+		});
+		elements['topic-access-form'].querySelector = () => element();
+		elements['topic-access-section'].hidden = false;
+		elements['topic-presentation'].hidden = true;
+	}
 	const document = {
 		getElementById(id) { return elements[id]; },
 		createElement() { return element(); }
@@ -189,6 +210,49 @@ test('ignores a rejected initial load after a newer refresh succeeds', async () 
 });
 
 function makeTopic(id, authorName, content) { return { id, authorName, content }; }
+
+test('unlocks the shared list with its separate PIN and presents topics in the visible order', async () => {
+	const topics = [makeTopic('8', 'Mina', 'Topic 8'), makeTopic('2', 'Riku', 'Topic 2'), makeTopic('5', 'Aoi', 'Topic 5')];
+	let listReads = 0;
+	const page = await createDisplayPage(async (url, options = {}) => {
+		if (url === '/api/session-context') return response({ submissionScope: 'scope', topicListUnlocked: false });
+		if (url === '/api/topics/unlock') {
+			assert.deepEqual(JSON.parse(options.body), { pin: '2468' });
+			return response({ unlocked: true });
+		}
+		if (url === '/api/topics' && !options.method) { listReads += 1; return response({ topics }); }
+		throw new Error(`Unexpected request ${url}`);
+	}, { withTopicAccess: true });
+	assert.equal(listReads, 0);
+	assert.equal(page.elements['topic-section'].hidden, true);
+	page.elements['topic-list-pin'].value = '2468';
+	await page.elements['topic-access-form'].dispatch('submit', { preventDefault() {} });
+	assert.equal(page.elements['topic-section'].hidden, false);
+	assert.equal(page.elements['delete-section'].hidden, false);
+	assert.equal(listReads, 1);
+	const visibleOrder = page.elements['topic-list'].children.map((item) => item.children[1].textContent);
+	await page.elements['topic-fullscreen-open'].dispatch('click');
+	assert.equal(page.elements['topic-presentation'].hidden, false);
+	assert.equal(page.elements['topic-presentation-text'].textContent, visibleOrder[0]);
+	assert.match(page.elements['topic-presentation-author'].textContent, /投稿者:/);
+	await page.elements['topic-next'].dispatch('click');
+	assert.equal(page.elements['topic-presentation-text'].textContent, visibleOrder[1]);
+	await page.elements['topic-previous'].dispatch('click');
+	assert.equal(page.elements['topic-presentation-text'].textContent, visibleOrder[0]);
+	await page.elements['topic-fullscreen-close'].dispatch('click');
+	assert.equal(page.elements['topic-presentation'].hidden, true);
+});
+
+test('prompts for a first topic and disables presentation when the list is empty', async () => {
+	const page = await createDisplayPage(async (url) => {
+		if (url === '/api/session-context') return response({ submissionScope: 'scope', topicListUnlocked: true });
+		if (url === '/api/topics') return response({ topics: [] });
+		throw new Error(`Unexpected request ${url}`);
+	}, { withTopicAccess: true });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.match(page.elements['topic-list'].children[0].textContent, /最初のトピックを投稿/);
+	assert.equal(page.elements['topic-fullscreen-open'].disabled, true);
+});
 
 test('refreshes after concurrent deletes from one author search', async () => {
 	let topics = [makeTopic('x', 'A', 'X'), makeTopic('y', 'A', 'Y')];

@@ -21,11 +21,32 @@
 				</form>
 				<div id="topic-status" role="status" aria-live="polite"></div>
 			</section>
-			<section aria-labelledby="topics-title">
+			<section id="topic-access-section" aria-labelledby="topic-access-title">
+				<h2 id="topic-access-title">みんなのトピックを見る</h2>
+				<p>投稿一覧用のアクセスコードを入力してください。</p>
+				<form id="topic-access-form">
+					<label for="topic-list-pin">アクセスコード</label>
+					<input id="topic-list-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required>
+					<button type="submit">投稿一覧を表示</button>
+				</form>
+				<div id="topic-access-status" role="status" aria-live="polite"></div>
+			</section>
+			<section id="topic-section" aria-labelledby="topics-title" hidden>
 				<h2 id="topics-title">みんなのトピック</h2>
+				<button id="topic-fullscreen-open" type="button">全画面表示</button>
 				<ul id="topic-list"></ul>
 			</section>
-			<section aria-labelledby="delete-topics-title">
+			<section id="topic-presentation" class="topic-presentation" role="dialog" aria-modal="true" aria-label="トピック全画面表示" hidden>
+				<button id="topic-fullscreen-close" class="topic-presentation-close" type="button">閉じる</button>
+				<button id="topic-previous" class="topic-presentation-previous" type="button" aria-label="前のトピック">←</button>
+				<div class="topic-presentation-content">
+					<p id="topic-presentation-text"></p>
+					<p id="topic-presentation-author"></p>
+					<p id="topic-presentation-count" aria-live="polite"></p>
+				</div>
+				<button id="topic-next" class="topic-presentation-next" type="button" aria-label="次のトピック">→</button>
+			</section>
+			<section id="delete-section" aria-labelledby="delete-topics-title">
 				<h2 id="delete-topics-title">自分のトピックを削除</h2>
 				<p>投稿時に入力した投稿者名を入力すると、その名前で投稿したトピックが表示されます。</p>
 				<form id="topic-delete-search-form">

@@ -17,3 +17,84 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
 #delete-topic-list li p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #delete-topic-list button { background: #a63b32; }
 #delete-topic-list button:hover:not(:disabled) { background: #842d26; }
+#topic-fullscreen-open { margin: 0 0 18px; }
+#topic-access-status:empty { display: none; }
+.topic-presentation {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(54px, 10vw) 1fr minmax(54px, 10vw);
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: clamp(20px, 5vw, 64px);
+  background: #14231f;
+  color: #fff;
+}
+.topic-presentation-content {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  min-width: 0;
+  min-height: 70vh;
+  place-content: center;
+  text-align: center;
+}
+#topic-presentation-text {
+  margin: 0;
+  font-size: clamp(2rem, 7vw, 6rem);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#topic-presentation-author {
+  position: fixed;
+  right: clamp(24px, 5vw, 64px);
+  bottom: clamp(24px, 5vh, 56px);
+  max-width: 45vw;
+  margin: 0;
+  color: #d7e8df;
+  font-size: clamp(1rem, 2vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+#topic-presentation-count {
+  margin: 20px 0 0;
+  color: #c2d4cc;
+}
+.topic-presentation > button:not(.topic-presentation-close) {
+  width: clamp(48px, 7vw, 76px);
+  min-height: clamp(48px, 7vw, 76px);
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 50%;
+  background: #26745c;
+  font-size: clamp(1.5rem, 4vw, 2.5rem);
+}
+.topic-presentation > button:disabled { visibility: hidden; }
+.topic-presentation-previous { grid-column: 1; grid-row: 1; justify-self: start; }
+.topic-presentation-next { grid-column: 3; grid-row: 1; justify-self: end; }
+.topic-presentation-close {
+  position: absolute;
+  top: clamp(16px, 3vh, 32px);
+  right: clamp(16px, 3vw, 36px);
+  background: #586b64;
+}
+.topic-presentation-open { overflow: hidden; }
+@media (max-width: 560px) {
+  .topic-presentation {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: 8px;
+    padding: max(16px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  .topic-presentation-content { min-height: 72svh; }
+  #topic-presentation-text { font-size: clamp(1.75rem, 8vw, 3rem); }
+  #topic-presentation-author {
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    max-width: 55vw;
+  }
+}

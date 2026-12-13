@@ -170,3 +170,22 @@ test('shuffles a copy of the topic array without losing entries', () => {
 	assert.deepEqual(original, ['a', 'b', 'c']);
 	assert.deepEqual([...shuffled].sort(), [...original].sort());
 });
+
+test('orders topics by the ascending stable hash of their IDs for every input order', () => {
+	const topics = [
+		{ id: 12, content: 'Twelve' },
+		{ id: 3, content: 'Three' },
+		{ id: 7, content: 'Seven' }
+	];
+	function hashId(id) {
+		let hash = 2166136261;
+		for (const character of String(id)) {
+			hash ^= character.charCodeAt(0);
+			hash = Math.imul(hash, 16777619);
+		}
+		return hash >>> 0;
+	}
+	const expected = [...topics].sort((left, right) => hashId(left.id) - hashId(right.id)).map((topic) => topic.id);
+	assert.deepEqual(shuffleTopics(topics).map((topic) => topic.id), expected);
+	assert.deepEqual(shuffleTopics([...topics].reverse()).map((topic) => topic.id), expected);
+});
