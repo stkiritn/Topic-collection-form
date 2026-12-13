@@ -3,6 +3,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto'); 
 const session = require('express-session');
+const { RevocableMemoryStore } = require('./middleware/revocableMemoryStore');
 const requireAuth = require('./middleware/requireAuth');
 const { createLoginAttemptLimiter } = require('./middleware/loginAttemptLimiter');
 const { getCurrentAuthVersion } = require('./middleware/authVersion');
@@ -23,7 +24,7 @@ app.set('trust proxy', isProduction ? trustedProxyIps : false);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-const loginAttemptLimiter = createLoginAttemptLimiter();
+const loginAttemptLimiter = createLoginAttemptLimiter({ maxAttempts: 10 });
 app.get('/api/login-status', (req, res) => {
   const status = loginAttemptLimiter.getStatus(req.ip);
   res.set('Cache-Control', 'no-store');
@@ -37,8 +38,10 @@ app.get('/api/login-status', (req, res) => {
 });
 
 // セッション設定
+const sessionStore = new RevocableMemoryStore();
 app.use(session({
   secret: process.env.SESSION_SECRET,
+  store: sessionStore,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -48,13 +51,20 @@ app.use(session({
     maxAge: 1000 * 60 * 60 * 72 // 3日間
   }
 }));
+app.use((req, res, next) => {
+  sessionStore.bindRequest(req, res);
+  next();
+});
 
 app.get('/api/session-context', requireAuth, (req, res) => {
   if (typeof req.session.submissionScope !== 'string') {
     req.session.submissionScope = crypto.randomUUID();
   }
   res.set('Cache-Control', 'no-store');
-  res.json({ submissionScope: req.session.submissionScope });
+  res.json({
+    submissionScope: req.session.submissionScope,
+    topicListUnlocked: req.session.topicListUnlocked === true
+  });
 });
 
 // 1. 公開フォルダ（index.html, css, js など）の静的配信

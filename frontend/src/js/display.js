@@ -17,7 +17,13 @@
 		}
 		return hash >>> 0;
 	}
-	return [...topics].sort((left, right) => stableRank(left) - stableRank(right));
+	return [...topics].sort((left, right) => {
+		const rankDifference = stableRank(left) - stableRank(right);
+		if (rankDifference !== 0) return rankDifference;
+		const leftKey = String(left.id ?? `${left.authorName}|${left.content}|${left.createdAt ?? ''}`);
+		const rightKey = String(right.id ?? `${right.authorName}|${right.content}|${right.createdAt ?? ''}`);
+		return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+	});
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -40,6 +46,19 @@ if (typeof document !== 'undefined') {
 		const deleteNameInput = document.getElementById('delete-author-name');
 		const deleteStatus = document.getElementById('delete-status');
 		const deleteTopicList = document.getElementById('delete-topic-list');
+		const topicAccessForm = document.getElementById('topic-access-form');
+		const topicAccessSection = document.getElementById('topic-access-section');
+		const topicAccessStatus = document.getElementById('topic-access-status');
+		const topicListPinInput = document.getElementById('topic-list-pin');
+		const topicSection = document.getElementById('topic-section');
+		const topicFullscreenOpen = document.getElementById('topic-fullscreen-open');
+		const topicPresentation = document.getElementById('topic-presentation');
+		const topicPresentationText = document.getElementById('topic-presentation-text');
+		const topicPresentationAuthor = document.getElementById('topic-presentation-author');
+		const topicPresentationCount = document.getElementById('topic-presentation-count');
+		const topicPrevious = document.getElementById('topic-previous');
+		const topicNext = document.getElementById('topic-next');
+		const topicFullscreenClose = document.getElementById('topic-fullscreen-close');
 		const submitButton = form.querySelector('button[type="submit"]');
 		const searchButton = deleteSearchForm.querySelector('button[type="submit"]');
 		let latestLoadId = 0;
@@ -49,6 +68,9 @@ if (typeof document !== 'undefined') {
 		let topicsCache = [];
 		let pendingSubmission = null;
 		let sessionScope = '';
+		let topicsUnlocked = !topicAccessForm;
+		let successfulUnlocks = 0;
+		let presentationIndex = 0;
 		const pendingSubmissionStorageKey = 'topic-collection-form.pendingSubmission';
 
 		function showStatus(element, message, kind = '') {
@@ -56,21 +78,178 @@ if (typeof document !== 'undefined') {
 			element.dataset.kind = kind;
 		}
 
-		function showRefreshAction(element, message, authorName = '', successMessage = '一覧を更新しました。', searchContext = null) {
+		function updateTopicAccessView(unlocked) {
+			const wasUnlocked = topicsUnlocked;
+			if (!unlocked && wasUnlocked) {
+				closeTopicPresentation();
+				topicsCache = [];
+				renderTopics();
+			}
+			topicsUnlocked = unlocked;
+			if (topicAccessSection) topicAccessSection.hidden = unlocked;
+			if (topicSection) topicSection.hidden = !unlocked;
+		}
+
+		function closeTopicPresentation() {
+			if (!topicPresentation) return;
+			topicPresentation.hidden = true;
+			document.body?.classList.remove('topic-presentation-open');
+			if (document.fullscreenElement === topicPresentation) {
+				document.exitFullscreen?.().catch(() => {});
+			}
+			topicFullscreenOpen?.focus?.();
+		}
+
+		function renderTopicPresentation() {
+			const orderedTopics = shuffleTopics(topicsCache);
+			if (orderedTopics.length === 0) {
+				closeTopicPresentation();
+				return;
+			}
+			presentationIndex = Math.max(0, Math.min(presentationIndex, orderedTopics.length - 1));
+			const topic = orderedTopics[presentationIndex];
+			topicPresentationText.textContent = topic.content;
+			topicPresentationAuthor.textContent = `投稿者: ${topic.authorName}`;
+			topicPresentationCount.textContent = `${presentationIndex + 1} / ${orderedTopics.length}`;
+			topicPrevious.disabled = presentationIndex === 0;
+			topicNext.disabled = presentationIndex === orderedTopics.length - 1;
+		}
+
+		function openTopicPresentation() {
+			if (!topicsUnlocked || topicsCache.length === 0) return;
+			presentationIndex = 0;
+			topicPresentation.hidden = false;
+			document.body?.classList.add('topic-presentation-open');
+			renderTopicPresentation();
+			topicFullscreenClose.focus?.();
+			if (typeof topicPresentation.requestFullscreen === 'function') {
+				topicPresentation.requestFullscreen().catch(() => {});
+			}
+		}
+
+		if (topicFullscreenOpen && topicPresentation && topicPresentationText && topicPresentationAuthor && topicPresentationCount && topicPrevious && topicNext && topicFullscreenClose) {
+			topicFullscreenOpen.addEventListener('click', openTopicPresentation);
+			topicFullscreenClose.addEventListener('click', closeTopicPresentation);
+			topicPrevious.addEventListener('click', () => {
+				presentationIndex -= 1;
+				renderTopicPresentation();
+			});
+			topicNext.addEventListener('click', () => {
+				presentationIndex += 1;
+				renderTopicPresentation();
+			});
+			document.addEventListener?.('keydown', (event) => {
+				if (topicPresentation.hidden) return;
+				if (event.key === 'Escape') closeTopicPresentation();
+				if (event.key === 'ArrowLeft' && presentationIndex > 0) {
+					presentationIndex -= 1;
+					renderTopicPresentation();
+				}
+				if (event.key === 'ArrowRight' && presentationIndex < shuffleTopics(topicsCache).length - 1) {
+					presentationIndex += 1;
+					renderTopicPresentation();
+				}
+			});
+		}
+
+		if (topicAccessForm) {
+			topicAccessForm.addEventListener('submit', async (event) => {
+				event.preventDefault();
+				const pinButton = topicAccessForm.querySelector('button[type="submit"]');
+				pinButton.disabled = true;
+				showStatus(topicAccessStatus, 'アクセスコードを確認しています…');
+				try {
+					const response = await fetch('/api/topics/unlock', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ pin: topicListPinInput.value })
+					});
+					const payload = await response.json().catch(() => ({}));
+					if (!response.ok) throw new Error(payload.error || '投稿一覧を開けませんでした。');
+					successfulUnlocks += 1;
+					topicListPinInput.value = '';
+					updateTopicAccessView(true);
+					showStatus(topicAccessStatus, '投稿一覧を表示します。', 'success');
+					try {
+						await loadTopics();
+					} catch (error) {
+						showRefreshAction(status, `一覧を読み込めませんでした。${error.message ? ` ${error.message}` : ''}`);
+					}
+				} catch (error) {
+					topicListPinInput.value = '';
+					showStatus(topicAccessStatus, error.message || '投稿一覧を開けませんでした。', 'error');
+				} finally {
+					pinButton.disabled = false;
+				}
+			});
+		}
+
+		function showRefreshAction(element, message, authorName = '', successMessage = '一覧を更新しました。', searchContext = null, loadList = true, recoveryOptions = {}) {
 			element.textContent = message;
 			const refreshButton = document.createElement('button');
 			refreshButton.type = 'button';
-			refreshButton.textContent = '一覧を再読み込み';
+			refreshButton.textContent = recoveryOptions.checkCurrentSession
+				? '削除結果を再確認'
+				: loadList ? '一覧と検索結果を再読み込み' : '検索結果を再読み込み';
 			refreshButton.addEventListener('click', async () => {
 				refreshButton.disabled = true;
-				try {
-					await loadTopics();
-					if (authorName && activeSearchName === authorName && searchContext && latestSearchId === searchContext.userSearchId) {
-						await searchTopicsByName(authorName, { background: true, expectedSearchId: searchContext.userSearchId });
+				const failures = [];
+				let currentSearchContext = searchContext;
+				let canLoadList = loadList;
+				if (recoveryOptions.checkCurrentSession) {
+					canLoadList = false;
+					try {
+						const response = await fetch('/api/session-context', { cache: 'no-store' });
+						const payload = await response.json().catch(() => ({}));
+						if (!response.ok || typeof payload.submissionScope !== 'string' || typeof payload.topicListUnlocked !== 'boolean') {
+							if (response.status === 401) updateTopicAccessView(false);
+							throw new Error(payload.error || '現在のセッションを確認できませんでした。');
+						}
+						updateTopicAccessView(payload.topicListUnlocked);
+						canLoadList = payload.topicListUnlocked;
+					} catch (error) {
+						// The author search below remains independently authorized.
+						failures.push(`セッション確認: ${error.message || '現在の状態を確認できませんでした。'}`);
 					}
+				}
+				if (canLoadList) {
+					try {
+						await loadTopics();
+					} catch (error) {
+						if (error.status === 403 && recoveryOptions.checkCurrentSession) {
+							updateTopicAccessView(false);
+							canLoadList = false;
+						} else {
+							failures.push(`共有一覧: ${error.message || '更新に失敗しました。'}`);
+						}
+					}
+				}
+				let deletionTargetFound = false;
+				if (authorName && searchContext) {
+					try {
+						const searchIsCurrent = activeSearchName === authorName && latestSearchId === searchContext.userSearchId;
+						const results = searchIsCurrent
+							? await searchTopicsByName(authorName, { background: true, expectedSearchId: searchContext.userSearchId })
+							: await searchTopicsByName(authorName);
+						if (!Array.isArray(results)) {
+							failures.push('投稿者検索: 検索対象が変更されたため、結果を確認できませんでした。');
+						} else {
+							if (activeSearchName === authorName) currentSearchContext = { userSearchId: latestSearchId };
+							if (recoveryOptions.deletedTopicId !== undefined) {
+								deletionTargetFound = results.some((topic) => String(topic.id) === String(recoveryOptions.deletedTopicId));
+							}
+						}
+					} catch (error) {
+						failures.push(`投稿者検索: ${error.message || '更新に失敗しました。'}`);
+					}
+				}
+				if (failures.length > 0) {
+					const deletionStatus = deletionTargetFound ? '削除対象はまだ検索結果に残っています。' : '';
+					showRefreshAction(element, `${deletionStatus} 更新できませんでした。${failures.join(' ')}`, authorName, successMessage, currentSearchContext, loadList, recoveryOptions);
+				} else if (deletionTargetFound) {
+					showStatus(element, '削除対象はまだ検索結果に残っています。検索結果から削除を再試行してください。', 'error');
+				} else {
 					showStatus(element, successMessage, 'success');
-				} catch (error) {
-					showRefreshAction(element, `一覧を更新できませんでした。${error.message ? ` ${error.message}` : ''}`, authorName, successMessage, searchContext);
 				}
 			});
 			element.append(refreshButton);
@@ -122,6 +301,7 @@ if (typeof document !== 'undefined') {
 		}
 
 		submitButton.disabled = true;
+		const unlocksAtContextRequest = successfulUnlocks;
 		const sessionScopeReady = fetch('/api/session-context', { cache: 'no-store' })
 			.then(async (response) => {
 				const payload = await response.json().catch(() => ({}));
@@ -130,6 +310,12 @@ if (typeof document !== 'undefined') {
 				}
 				sessionScope = payload.submissionScope;
 				restorePendingSubmission();
+				if (topicAccessForm) {
+					if (successfulUnlocks === unlocksAtContextRequest) updateTopicAccessView(payload.topicListUnlocked === true);
+					if (topicsUnlocked) {
+						loadTopics().catch((error) => showRefreshAction(status, `一覧を読み込めませんでした。${error.message ? ` ${error.message}` : ''}`));
+					}
+				}
 				submitButton.disabled = false;
 				return true;
 			})
@@ -155,9 +341,11 @@ if (typeof document !== 'undefined') {
 		function renderTopics() {
 			topicList.replaceChildren();
 			const topics = shuffleTopics(topicsCache);
+			if (topicFullscreenOpen) topicFullscreenOpen.disabled = topics.length === 0;
 			if (topics.length === 0) {
+				if (topicPresentation && !topicPresentation.hidden) renderTopicPresentation();
 				const emptyItem = document.createElement('li');
-				emptyItem.textContent = 'まだトピックはありません。';
+				emptyItem.textContent = 'トピックはまだありません。最初のトピックを投稿してください。';
 				topicList.append(emptyItem);
 				return;
 			}
@@ -171,6 +359,7 @@ if (typeof document !== 'undefined') {
 				item.append(author, content);
 				topicList.append(item);
 			}
+			if (topicPresentation && !topicPresentation.hidden) renderTopicPresentation();
 		}
 
 		function renderDeleteCandidates(topics, authorName, searchId) {
@@ -213,7 +402,7 @@ if (typeof document !== 'undefined') {
 							throw error;
 						}
 						try {
-							await loadTopics();
+							if (topicsUnlocked) await loadTopics();
 							if (searchId !== latestSearchId || activeSearchName !== authorName) return;
 							const refreshed = await searchTopicsByName(authorName, { background: true, expectedSearchId: searchId });
 							if (refreshed && searchId === latestSearchId && activeSearchName === authorName) {
@@ -221,13 +410,29 @@ if (typeof document !== 'undefined') {
 							}
 						} catch {
 							if (searchId === latestSearchId && activeSearchName === authorName) {
-								showRefreshAction(deleteStatus, 'トピックは削除されましたが、一覧を更新できませんでした。', authorName, '一覧を更新しました。', { userSearchId: searchId });
+								showRefreshAction(
+									deleteStatus,
+									'トピックは削除されましたが、更新に失敗しました。',
+									authorName,
+									topicsUnlocked ? '削除後の一覧と検索結果を更新しました。' : '削除後の検索結果を更新しました。',
+									{ userSearchId: searchId },
+									topicsUnlocked,
+									{ checkCurrentSession: true, deletedTopicId: topic.id }
+								);
 							}
 						}
 					} catch (error) {
 						if (searchId === latestSearchId && activeSearchName === authorName) {
 							if (!deleteResponseReceived || error.status >= 500) {
-								showRefreshAction(deleteStatus, '削除結果を確認できません。削除された可能性があります。一覧を再読み込みしてください。', authorName, '削除結果を確認しました。', { userSearchId: searchId });
+								showRefreshAction(
+									deleteStatus,
+									'削除結果を確認できません。削除された可能性があります。',
+									authorName,
+									'削除結果を確認しました。',
+									{ userSearchId: searchId },
+									topicsUnlocked,
+									{ checkCurrentSession: true, deletedTopicId: topic.id }
+								);
 							} else {
 								showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
 								deleteButton.disabled = false;
@@ -252,7 +457,11 @@ if (typeof document !== 'undefined') {
 				throw error;
 			}
 			if (loadId !== latestLoadId) return;
-			if (!response.ok) throw new Error(payload.error || 'トピックを読み込めませんでした。');
+			if (!response.ok) {
+				const error = new Error(payload.error || 'トピックを読み込めませんでした。');
+				error.status = response.status;
+				throw error;
+			}
 			if (!Array.isArray(payload.topics)) throw new Error('トピック一覧の形式が正しくありません。');
 			topicsCache = payload.topics;
 			renderTopics();
@@ -291,7 +500,7 @@ if (typeof document !== 'undefined') {
 						showStatus(deleteStatus, `${payload.topics.length}件のトピックが見つかりました。`, 'success');
 					}
 				}
-				return true;
+				return payload.topics;
 			} catch (error) {
 				if (!isCurrentSearch()) return false;
 				throw error;
@@ -359,7 +568,7 @@ if (typeof document !== 'undefined') {
 				if (contentInput.value === request.content) contentInput.value = '';
 				showStatus(status, '投稿を保存しました。', 'success');
 				try {
-					await loadTopics();
+					if (topicsUnlocked) await loadTopics();
 					if (searchNameAtSubmit && latestSearchId === searchIdAtSubmit && activeSearchName === searchNameAtSubmit) {
 						await searchTopicsByName(searchNameAtSubmit, { background: true, expectedSearchId: searchIdAtSubmit });
 					}
@@ -367,7 +576,7 @@ if (typeof document !== 'undefined') {
 					const searchStillCurrent = latestSearchId === searchIdAtSubmit && activeSearchName === searchNameAtSubmit;
 					const currentSearchName = searchStillCurrent ? searchNameAtSubmit : '';
 					const searchContext = searchStillCurrent && currentSearchName ? { userSearchId: searchIdAtSubmit } : null;
-					showRefreshAction(status, '投稿は保存されましたが、一覧を更新できませんでした。', currentSearchName, '一覧を更新しました。', searchContext);
+					showRefreshAction(status, '投稿は保存されましたが、一覧を更新できませんでした。', currentSearchName, '一覧を更新しました。', searchContext, topicsUnlocked);
 				}
 			} catch (error) {
 				if (!responseReceived || error.status >= 500) {
@@ -395,6 +604,8 @@ if (typeof document !== 'undefined') {
 			}
 		});
 
-		loadTopics().catch((error) => showStatus(status, error.message || 'トピックを読み込めませんでした。', 'error'));
+		if (!topicAccessForm) {
+			loadTopics().catch((error) => showStatus(status, error.message || 'トピックを読み込めませんでした。', 'error'));
+		}
 	}
 }

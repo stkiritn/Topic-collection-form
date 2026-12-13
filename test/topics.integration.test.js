@@ -42,6 +42,7 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 		env: {
 			...process.env,
 			APP_PASSWORD: 'test-password',
+			TOPIC_LIST_PIN: 'test-list-pin',
 			SESSION_SECRET: 'test-session-secret',
 			TOPIC_DATABASE_PATH: databasePath,
 			PORT: String(port),
@@ -81,6 +82,30 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 	const pageHtml = await page.text();
 	assert.match(pageHtml, /topic-form/);
 	assert.match(pageHtml, /<form id="topic-form" method="post" action="\/api\/topics">/);
+	assert.match(pageHtml, /topic-access-form/);
+	assert.match(pageHtml, /topic-fullscreen-open/);
+	assert.doesNotMatch(pageHtml, /id="delete-section"[^>]*hidden/);
+
+	const lockedList = await fetch(`${baseUrl}/api/topics`, { headers: { Cookie: sessionCookie } });
+	assert.equal(lockedList.status, 403);
+	const wrongPin = await fetch(`${baseUrl}/api/topics/unlock`, {
+		method: 'POST',
+		headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ pin: 'wrong-pin' })
+	});
+	assert.equal(wrongPin.status, 401);
+	const searchWithoutPin = await fetch(`${baseUrl}/api/topics/search`, {
+		method: 'POST',
+		headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ authorName: 'Someone' })
+	});
+	assert.equal(searchWithoutPin.status, 200);
+	const unlock = await fetch(`${baseUrl}/api/topics/unlock`, {
+		method: 'POST',
+		headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ pin: 'test-list-pin' })
+	});
+	assert.equal(unlock.status, 200);
 
 	const saved = await fetch(`${baseUrl}/api/topics`, {
 		method: 'POST',

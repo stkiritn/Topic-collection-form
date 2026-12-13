@@ -91,8 +91,12 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 [hidden] { display: none !important; }
 
 @media (max-width: 560px) {
-  body { padding: 28px 14px; }
+  body {
+    padding: max(24px, env(safe-area-inset-top)) 14px
+      max(24px, env(safe-area-inset-bottom));
+  }
   h1 { margin-bottom: 20px; }
   section { border-radius: 14px; }
   button { width: 100%; }
+  input, textarea, button { font-size: 16px; }
 }
