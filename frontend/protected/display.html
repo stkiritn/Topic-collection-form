@@ -13,16 +13,16 @@
 			<section aria-labelledby="topic-form-title">
 				<h2 id="topic-form-title">トピックを投稿</h2>
 				<form id="topic-form" method="post" action="/api/topics">
-					<label for="author-name">投稿者名</label>
-					<input id="author-name" name="authorName" type="text" value="匿名" maxlength="50" required>
-					<label for="topic-content">トピック</label>
+					<label for="author-name">ハンドルネーム（投稿者名）</label>
+					<input id="author-name" name="authorName" type="text" maxlength="50" required>
+					<label for="topic-content">さぼてんあるある</label>
 					<textarea id="topic-content" name="content" rows="4" maxlength="500" required></textarea>
 					<button type="submit">送信</button>
 				</form>
 				<div id="topic-status" role="status" aria-live="polite"></div>
 			</section>
 			<section id="topic-access-section" aria-labelledby="topic-access-title">
-				<h2 id="topic-access-title">みんなのトピックを見る</h2>
+				<h2 id="topic-access-title">みんなのあるあるを見る</h2>
 				<p>投稿一覧用のアクセスコードを入力してください。</p>
 				<form id="topic-access-form" method="post" action="/api/topics/unlock">
 					<label for="topic-list-pin">アクセスコード</label>
@@ -32,7 +32,7 @@
 				<div id="topic-access-status" role="status" aria-live="polite"></div>
 			</section>
 			<section id="topic-section" aria-labelledby="topics-title" hidden>
-				<h2 id="topics-title">みんなのトピック</h2>
+				<h2 id="topics-title">みんなのあるある</h2>
 				<button id="topic-fullscreen-open" type="button">全画面表示</button>
 				<ul id="topic-list"></ul>
 			</section>
@@ -47,12 +47,12 @@
 				<button id="topic-next" class="topic-presentation-next" type="button" aria-label="次のトピック">→</button>
 			</section>
 			<section id="delete-section" aria-labelledby="delete-topics-title">
-				<h2 id="delete-topics-title">自分のトピックを削除</h2>
-				<p>投稿時に入力した投稿者名を入力すると、その名前で投稿したトピックが表示されます。</p>
+				<h2 id="delete-topics-title">自分のあるあるを削除</h2>
+				<p>投稿時に入力した投稿者名を入力すると、その名前で投稿したあるあるが表示されます。</p>
 				<form id="topic-delete-search-form">
-					<label for="delete-author-name">投稿者名</label>
+					<label for="delete-author-name">ハンドルネーム（投稿者名）</label>
 					<input id="delete-author-name" name="authorName" type="text" maxlength="50" autocomplete="off" required>
-					<button type="submit">トピックを検索</button>
+					<button type="submit">検索</button>
 				</form>
 				<div id="delete-status" role="status" aria-live="polite"></div>
 				<ul id="delete-topic-list"></ul>
