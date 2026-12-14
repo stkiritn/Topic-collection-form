@@ -59,7 +59,7 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
   max-width: 45vw;
   margin: 0;
   color: #d7e8df;
-  font-size: clamp(1rem, 2vw, 1.5rem);
+  font-size: clamp(1.25rem, 2.6vw, 1.8rem);
   overflow-wrap: anywhere;
 }
 #topic-presentation-count {
@@ -100,5 +100,10 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
     right: max(16px, env(safe-area-inset-right));
     bottom: max(16px, env(safe-area-inset-bottom));
     max-width: 55vw;
+    font-size: clamp(1.2rem, 3.5vw, 1.7rem);
+  }
+  .topic-presentation-close {
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
   }
 }

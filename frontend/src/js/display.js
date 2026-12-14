@@ -110,6 +110,7 @@ if (typeof document !== 'undefined') {
 			if (!topicPresentation) return;
 			topicPresentation.hidden = true;
 			document.body?.classList.remove('topic-presentation-open');
+			if (screen.orientation?.unlock) screen.orientation.unlock();
 			if (document.fullscreenElement === topicPresentation) {
 				document.exitFullscreen?.().catch(() => {});
 			}
@@ -139,7 +140,11 @@ if (typeof document !== 'undefined') {
 			renderTopicPresentation();
 			topicFullscreenClose.focus?.();
 			if (typeof topicPresentation.requestFullscreen === 'function') {
-				topicPresentation.requestFullscreen().catch(() => {});
+				topicPresentation.requestFullscreen().then(() => {
+					if (window.matchMedia('(max-width: 800px) and (pointer: coarse)').matches) {
+						return screen.orientation?.lock?.('landscape').catch(() => {});
+					}
+				}).catch(() => {});
 			}
 		}
 
