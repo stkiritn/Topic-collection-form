@@ -2,10 +2,28 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 
-const DEFAULT_DATABASE_PATH = path.join(__dirname, 'app.sqlite');
+const DEFAULT_DATABASE_PATH = path.join(__dirname, 'app-libsql.sqlite');
 
 function hashTopicPayload(authorName, content) {
 	return createHash('sha256').update(JSON.stringify([authorName, content])).digest('hex');
+}
+
+function validateAuthenticatedUrl(remoteUrl, authToken) {
+	if (!authToken) return;
+
+	let parsedUrl;
+	try {
+		parsedUrl = new URL(remoteUrl);
+	} catch {
+		throw new Error('LIBSQL_URL must be a valid TLS URL when LIBSQL_AUTH_TOKEN is configured');
+	}
+
+	const tlsDisabled = [...parsedUrl.searchParams].some(([key, value]) =>
+		key.toLowerCase() === 'tls' && value.trim() === '0'
+	);
+	if (!['https:', 'libsql:'].includes(parsedUrl.protocol) || tlsDisabled) {
+		throw new Error('LIBSQL_AUTH_TOKEN requires HTTPS or TLS-enabled libsql://; plaintext transport is not allowed');
+	}
 }
 
 function getClientConfig(databasePath) {
@@ -18,14 +36,15 @@ function getClientConfig(databasePath) {
 	const remoteUrl = process.env.LIBSQL_URL?.trim();
 	if (remoteUrl) {
 		const authToken = process.env.LIBSQL_AUTH_TOKEN?.trim();
+		validateAuthenticatedUrl(remoteUrl, authToken);
 		return { url: remoteUrl, ...(authToken ? { authToken } : {}), remote: true };
+	}
+	if (process.env.NODE_ENV === 'production') {
+		throw new Error('LIBSQL_URL must point to the production libSQL database');
 	}
 
 	const resolvedPath = process.env.TOPIC_DATABASE_PATH ||
-		(process.env.NODE_ENV === 'production' ? null : DEFAULT_DATABASE_PATH);
-	if (!resolvedPath) {
-		throw new Error('Set LIBSQL_URL or TOPIC_DATABASE_PATH to configure the topic database');
-	}
+		DEFAULT_DATABASE_PATH;
 	return { url: pathToFileURL(path.resolve(resolvedPath)).href, remote: false };
 }
 

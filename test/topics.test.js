@@ -132,7 +132,7 @@ test('validates production database configuration when the store is used', async
 	});
 
 	const store = require('../frontend/db');
-	await assert.rejects(() => store.getTopics(), /LIBSQL_URL or TOPIC_DATABASE_PATH/);
+	await assert.rejects(() => store.getTopics(), /LIBSQL_URL must point to the production libSQL database/);
 });
 
 test('rejects invalid submissions and reports database save failures', async () => {
