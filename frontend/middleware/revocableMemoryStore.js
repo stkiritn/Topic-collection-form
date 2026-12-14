@@ -22,7 +22,11 @@ class RevocableMemoryStore extends session.MemoryStore {
 				this.releaseRequest(sessionId);
 				return callback(error, sessionData);
 			}
-			Object.defineProperty(sessionData, LEASE_PROPERTY, { value: sessionId, enumerable: true });
+			Object.defineProperty(sessionData, LEASE_PROPERTY, {
+				value: sessionId,
+				enumerable: true,
+				configurable: true
+			});
 			return callback(null, sessionData);
 		});
 	}
