@@ -127,7 +127,7 @@ if (typeof document !== 'undefined') {
 			const topic = orderedTopics[presentationIndex];
 			topicPresentationText.textContent = topic.content;
 			const topicLength = Array.from(topic.content).length;
-			topicPresentation.classList.toggle('topic-presentation-medium-text', topicLength >= 10 && topicLength <= 50);
+			topicPresentation.classList.toggle('topic-presentation-medium-text', topicLength >= 10);
 			topicPresentation.classList.toggle('topic-presentation-long-text', topicLength > 50);
 			topicPresentationAuthor.textContent = `投稿者: ${topic.authorName}`;
 			topicPresentationCount.textContent = `${presentationIndex + 1} / ${orderedTopics.length}`;
