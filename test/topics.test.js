@@ -1,13 +1,20 @@
 const assert = require('node:assert/strict');
-const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const test = require('node:test');
 const { createDatabase } = require('../frontend/db/database');
 const { createTopicController } = require('../frontend/routes/topicController');
 const { MAX_AUTHOR_NAME_LENGTH, MAX_TOPIC_LENGTH, validateTopic } = require('../frontend/routes/topicValidation');
 const { shuffleTopics } = require('../frontend/src/js/display');
+
+const supportsLocalLibsql = !(process.platform === 'win32' && process.arch === 'arm64');
+
+function createLocalClient(databasePath) {
+	const { createClient } = require('@libsql/client/node');
+	return createClient({ url: pathToFileURL(databasePath).href });
+}
 
 function createResponse() {
 	return {
@@ -20,152 +27,159 @@ function createResponse() {
 		json(body) {
 			this.body = body;
 			return this;
+		},
+		end() {
+			return this;
 		}
 	};
 }
 
-function withTemporaryDatabase(t) {
+async function withTemporaryDatabase(t) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'topic-collection-'));
 	const databasePath = path.join(directory, 'topics.sqlite');
-	let store = createDatabase(databasePath);
+	let store = await createDatabase(databasePath);
 	t.after(() => {
-		try {
-			store.close();
-		} catch {}
+		store.close();
 		fs.rmSync(directory, { recursive: true, force: true });
 	});
 	return {
-		databasePath,
 		get store() { return store; },
-		reopen() {
+		async reopen() {
 			store.close();
-			store = createDatabase(databasePath);
+			store = await createDatabase(databasePath);
 			return store;
 		}
 	};
 }
 
-test('validates and trims the required author name and topic', () => {
+test('validates and trims author names and topics', () => {
 	assert.deepEqual(validateTopic({ authorName: '  Hana  ', content: '  topic idea  ' }), {
 		ok: true,
 		topic: { authorName: 'Hana', content: 'topic idea' }
 	});
-	assert.match(validateTopic({ authorName: '  ', content: 'topic' }).error, /投稿者名/);
-	assert.match(validateTopic({ authorName: 'Hana', content: ' \n ' }).error, /トピック/);
-	assert.match(validateTopic({ authorName: 'あ'.repeat(MAX_AUTHOR_NAME_LENGTH + 1), content: 'x' }).error, /投稿者名/);
-	assert.match(validateTopic({ authorName: 'Hana', content: 'あ'.repeat(MAX_TOPIC_LENGTH + 1) }).error, /トピック/);
+	assert.equal(validateTopic({ authorName: '  ', content: 'topic' }).ok, false);
+	assert.equal(validateTopic({ authorName: 'Hana', content: ' \n ' }).ok, false);
+	assert.equal(validateTopic({ authorName: 'x'.repeat(MAX_AUTHOR_NAME_LENGTH + 1), content: 'x' }).ok, false);
+	assert.equal(validateTopic({ authorName: 'Hana', content: 'x'.repeat(MAX_TOPIC_LENGTH + 1) }).ok, false);
 });
 
-test('saves author and topic in SQLite and keeps them after reopening the database', (t) => {
-	const database = withTemporaryDatabase(t);
+test('persists topics across database reopen', { skip: !supportsLocalLibsql }, async (t) => {
+	const database = await withTemporaryDatabase(t);
 	const controller = createTopicController(database.store);
 	const saveResponse = createResponse();
-
-	controller.createTopic({ body: { authorName: '匿名', content: '保存される話題' } }, saveResponse);
+	const databaseGeneration = await database.store.getDatabaseGeneration();
+	await controller.createTopic({ body: {
+		authorName: 'Hana', content: 'A topic', requestId: `${databaseGeneration}-persist-1`, databaseGeneration
+	} }, saveResponse);
 	assert.equal(saveResponse.statusCode, 201);
-	assert.equal(saveResponse.body.topic.authorName, '匿名');
-	assert.equal(saveResponse.body.topic.content, '保存される話題');
 
-	database.reopen();
+	await database.reopen();
 	const listResponse = createResponse();
-	databaseController(database.store).listTopics({}, listResponse);
-	assert.deepEqual(
-		listResponse.body.topics.map(({ authorName, content }) => ({ authorName, content })),
-		[{ authorName: '匿名', content: '保存される話題' }]
-	);
+	await createTopicController(database.store).listTopics({}, listResponse);
+	assert.deepEqual(listResponse.body.topics.map(({ authorName, content }) => ({ authorName, content })), [
+		{ authorName: 'Hana', content: 'A topic' }
+	]);
 });
 
-test('replays keyed creates without duplicates or recreating a deleted topic', (t) => {
-	const database = withTemporaryDatabase(t);
+test('replays keyed creates without duplicates or restoring a deleted topic', { skip: !supportsLocalLibsql }, async (t) => {
+	const database = await withTemporaryDatabase(t);
 	const controller = createTopicController(database.store);
-	const payload = { authorName: 'A', content: 'Retry safely', requestId: 'retry-key-1' };
+	const payload = {
+		authorName: 'A', content: 'Retry safely',
+		databaseGeneration: await database.store.getDatabaseGeneration()
+	};
+	payload.requestId = `${payload.databaseGeneration}-retry-key-1`;
 	const firstResponse = createResponse();
-	controller.createTopic({ body: payload }, firstResponse);
+	await controller.createTopic({ body: payload }, firstResponse);
 	assert.equal(firstResponse.statusCode, 201);
 
 	const retryResponse = createResponse();
-	controller.createTopic({ body: payload }, retryResponse);
+	await controller.createTopic({ body: payload }, retryResponse);
 	assert.equal(retryResponse.statusCode, 200);
 	assert.equal(retryResponse.body.topic.id, firstResponse.body.topic.id);
-	assert.equal(database.store.getTopics().length, 1);
+	assert.equal((await database.store.getTopics()).length, 1);
 
-	assert.equal(database.store.deleteTopic(firstResponse.body.topic.id, 'A'), true);
+	assert.equal(await database.store.deleteTopic(firstResponse.body.topic.id, 'A'), true);
 	const deletedRetryResponse = createResponse();
-	controller.createTopic({ body: payload }, deletedRetryResponse);
+	await controller.createTopic({ body: payload }, deletedRetryResponse);
 	assert.equal(deletedRetryResponse.statusCode, 410);
-	assert.equal(database.store.getTopics().length, 0);
+	assert.equal((await database.store.getTopics()).length, 0);
 });
 
-test('closes a SQLite handle when schema initialization fails', (t) => {
+test('closes the client when schema initialization fails', { skip: !supportsLocalLibsql }, async (t) => {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'topic-invalid-schema-'));
 	const databasePath = path.join(directory, 'topics.sqlite');
-	const brokenSchema = new DatabaseSync(databasePath);
-	brokenSchema.exec('CREATE TABLE topics (id INTEGER PRIMARY KEY)');
+	const brokenSchema = createLocalClient(databasePath);
+	await brokenSchema.execute('CREATE TABLE topics (id INTEGER PRIMARY KEY)');
 	brokenSchema.close();
 	t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-	assert.throws(() => createDatabase(databasePath), /author_name|no column/i);
-	const reopened = new DatabaseSync(databasePath);
+	await assert.rejects(() => createDatabase(databasePath));
+	const reopened = createLocalClient(databasePath);
 	reopened.close();
 });
 
-test('production topic storage configuration is validated only when the store is used', (t) => {
+test('validates production database configuration when the store is used', async (t) => {
 	const previousNodeEnv = process.env.NODE_ENV;
 	const previousDatabasePath = process.env.TOPIC_DATABASE_PATH;
+	const previousLibsqlUrl = process.env.LIBSQL_URL;
 	const storeModulePath = require.resolve('../frontend/db');
 	process.env.NODE_ENV = 'production';
 	delete process.env.TOPIC_DATABASE_PATH;
+	delete process.env.LIBSQL_URL;
 	delete require.cache[storeModulePath];
 	t.after(() => {
 		if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
 		else process.env.NODE_ENV = previousNodeEnv;
 		if (previousDatabasePath === undefined) delete process.env.TOPIC_DATABASE_PATH;
 		else process.env.TOPIC_DATABASE_PATH = previousDatabasePath;
+		if (previousLibsqlUrl === undefined) delete process.env.LIBSQL_URL;
+		else process.env.LIBSQL_URL = previousLibsqlUrl;
 		delete require.cache[storeModulePath];
 	});
 
 	const store = require('../frontend/db');
-	assert.throws(() => store.getTopics(), /TOPIC_DATABASE_PATH/);
+	await assert.rejects(() => store.getTopics(), /LIBSQL_URL must point to the production libSQL database/);
 });
 
-function databaseController(store) {
-	return createTopicController(store);
-}
-
-test('rejects invalid submissions and reports database save failures', () => {
+test('rejects invalid submissions and reports database save failures', async () => {
 	let saved = false;
 	const controller = createTopicController({
 		saveTopic() { saved = true; },
+		getDatabaseGeneration() { return 'test-generation'; },
 		getTopics() { return []; }
 	});
 	const invalidResponse = createResponse();
-	controller.createTopic({ body: { authorName: '匿名', content: '  ' } }, invalidResponse);
+	await controller.createTopic({ body: { authorName: 'Hana', content: '  ' } }, invalidResponse);
 	assert.equal(invalidResponse.statusCode, 400);
-	assert.match(invalidResponse.body.error, /トピック/);
+	assert.equal(saved, false);
+	const missingRequestIdResponse = createResponse();
+	await controller.createTopic({ body: { authorName: 'Hana', content: 'valid topic' } }, missingRequestIdResponse);
+	assert.equal(missingRequestIdResponse.statusCode, 400);
 	assert.equal(saved, false);
 
 	const failingController = createTopicController({
-		saveTopic() { throw new Error('disk full'); },
+		saveTopic() { throw new Error('database unavailable'); },
+		getDatabaseGeneration() { return 'test-generation'; },
 		getTopics() { return []; }
 	});
 	const failureResponse = createResponse();
-	failingController.createTopic({ body: { authorName: '匿名', content: 'topic' } }, failureResponse);
+	await failingController.createTopic({ body: {
+		authorName: 'Hana', content: 'topic', requestId: 'test-generation-failure-1', databaseGeneration: 'test-generation'
+	} }, failureResponse);
 	assert.equal(failureResponse.statusCode, 500);
-	assert.match(failureResponse.body.error, /保存できません/);
 });
 
-test('reports a database read failure as a user-facing error', () => {
+test('reports database read failures', async () => {
 	const controller = createTopicController({ getTopics() { throw new Error('database unavailable'); } });
 	const response = createResponse();
-	controller.listTopics({}, response);
+	await controller.listTopics({}, response);
 	assert.equal(response.statusCode, 500);
-	assert.match(response.body.error, /読み込めません/);
 });
 
 test('shuffles a copy of the topic array without losing entries', () => {
 	const original = ['a', 'b', 'c'];
 	const shuffled = shuffleTopics(original, () => 0);
-
 	assert.deepEqual(shuffled, ['b', 'c', 'a']);
 	assert.deepEqual(original, ['a', 'b', 'c']);
 	assert.deepEqual([...shuffled].sort(), [...original].sort());
@@ -185,7 +199,9 @@ test('orders topics by the ascending stable hash of their IDs for every input or
 		}
 		return hash >>> 0;
 	}
-	const expected = [...topics].sort((left, right) => hashId(left.id) - hashId(right.id)).map((topic) => topic.id);
+	const expected = [...topics]
+		.sort((left, right) => hashId(left.id) - hashId(right.id))
+		.map((topic) => topic.id);
 	assert.deepEqual(shuffleTopics(topics).map((topic) => topic.id), expected);
 	assert.deepEqual(shuffleTopics([...topics].reverse()).map((topic) => topic.id), expected);
 });

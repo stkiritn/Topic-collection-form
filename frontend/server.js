@@ -12,6 +12,7 @@ const topicStore = require('./db');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
+const isRender = process.env.RENDER === 'true';
 const trustedProxyIps = (process.env.TRUSTED_PROXY_IPS || '')
   .split(',')
   .map((ip) => ip.trim())
@@ -56,15 +57,21 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/api/session-context', requireAuth, (req, res) => {
-  if (typeof req.session.submissionScope !== 'string') {
-    req.session.submissionScope = crypto.randomUUID();
+app.get('/api/session-context', requireAuth, async (req, res) => {
+  try {
+    if (typeof req.session.submissionScope !== 'string') {
+      req.session.submissionScope = crypto.randomUUID();
+    }
+    const databaseGeneration = await topicStore.getDatabaseGeneration();
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      submissionScope: req.session.submissionScope,
+      topicListUnlocked: req.session.topicListUnlocked === true,
+      databaseGeneration
+    });
+  } catch {
+    res.status(500).json({ error: 'ログイン情報を確認できませんでした。' });
   }
-  res.set('Cache-Control', 'no-store');
-  res.json({
-    submissionScope: req.session.submissionScope,
-    topicListUnlocked: req.session.topicListUnlocked === true
-  });
 });
 
 // 1. 公開フォルダ（index.html, css, js など）の静的配信
@@ -142,12 +149,23 @@ app.get('/api/secret-data', requireAuth, (req, res) => {
 // app.use('/api/posts', requireAuth, postRoutes);
 
 const port = Number(process.env.PORT || 3000);
-topicStore.initialize();
-const server = app.listen(port, () => {
-  const address = server.address();
-  const actualPort = typeof address === 'object' && address ? address.port : port;
-  console.log(`Server running on http://localhost:${actualPort}`);
-  if (typeof process.send === 'function') {
-    process.send({ type: 'server-ready', port: actualPort });
-  }
+
+async function startServer() {
+	await topicStore.initialize();
+	const onListening = () => {
+		const address = server.address();
+		const actualPort = typeof address === 'object' && address ? address.port : port;
+		console.log(`Server running on http://localhost:${actualPort}`);
+		if (typeof process.send === 'function') {
+			process.send({ type: 'server-ready', port: actualPort });
+		}
+	};
+	const server = isRender
+		? app.listen(port, '0.0.0.0', onListening)
+		: app.listen(port, onListening);
+}
+
+startServer().catch((error) => {
+	console.error('Failed to initialize the topic database', error);
+	process.exitCode = 1;
 });
