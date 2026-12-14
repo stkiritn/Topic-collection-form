@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 const DEFAULT_DATABASE_PATH = path.join(__dirname, 'app-libsql.sqlite');
 
@@ -117,8 +117,29 @@ async function createDatabase(databasePath) {
 				args: [row.request_id, hashTopicPayload(row.author_name, row.content), row.id]
 			})), 'write');
 		}
+		await client.execute(`
+			CREATE TABLE IF NOT EXISTS app_metadata (
+				metadata_key TEXT PRIMARY KEY,
+				metadata_value TEXT NOT NULL
+			)
+		`);
+		await client.execute({
+			sql: 'INSERT OR IGNORE INTO app_metadata (metadata_key, metadata_value) VALUES (?, ?)',
+			args: ['database_generation', randomUUID()]
+		});
+		const generationResult = await client.execute({
+			sql: 'SELECT metadata_value FROM app_metadata WHERE metadata_key = ?',
+			args: ['database_generation']
+		});
+		const databaseGeneration = generationResult.rows[0]?.metadata_value;
+		if (typeof databaseGeneration !== 'string' || !databaseGeneration) {
+			throw new Error('Database generation metadata could not be initialized');
+		}
 
 		return {
+			getDatabaseGeneration() {
+				return databaseGeneration;
+			},
 			async saveTopic(authorName, content, requestId = null) {
 				if (!requestId) {
 					const result = await client.execute({

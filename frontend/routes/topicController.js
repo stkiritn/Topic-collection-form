@@ -23,8 +23,12 @@ function createTopicController(topicStore) {
 
 			try {
 				const topics = await topicStore.getTopics();
+				const databaseGeneration = await topicStore.getDatabaseGeneration();
 				const isAdmin = getAdminName() && authorName === getAdminName();
-				return res.json({ topics: isAdmin ? topics : topics.filter((topic) => topic.authorName === authorName) });
+				return res.json({
+					topics: isAdmin ? topics : topics.filter((topic) => topic.authorName === authorName),
+					databaseGeneration
+				});
 			} catch {
 				return res.status(500).json({ error: 'トピックを検索できませんでした。' });
 			}
@@ -43,6 +47,10 @@ function createTopicController(topicStore) {
 			}
 
 			try {
+				const databaseGeneration = await topicStore.getDatabaseGeneration();
+				if (req.body.databaseGeneration !== databaseGeneration || !requestId.startsWith(`${databaseGeneration}-`)) {
+					return res.status(409).json({ error: 'データベースが切り替わったため、この送信は再試行できません。内容を確認してから新しい投稿として送信してください。' });
+				}
 				const topic = await topicStore.saveTopic(validation.topic.authorName, validation.topic.content, requestId);
 				if (topic.deleted) {
 					return res.status(410).json({ error: 'この送信は処理済みですが、投稿はすでに削除されています。再送しても復元されません。' });
@@ -68,6 +76,10 @@ function createTopicController(topicStore) {
 			}
 
 			try {
+				const databaseGeneration = await topicStore.getDatabaseGeneration();
+				if (req.body?.databaseGeneration !== databaseGeneration) {
+					return res.status(409).json({ error: 'データベースが切り替わりました。投稿者名を再検索し、表示された投稿を確認してから削除してください。' });
+				}
 				const adminName = getAdminName();
 				const deleted = adminName && authorName === adminName
 					? await topicStore.deleteAnyTopic(Number(idText))

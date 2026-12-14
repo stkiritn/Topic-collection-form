@@ -19,6 +19,9 @@ module.exports = {
 	async saveTopic(authorName, content, requestId) {
 		return (await getDatabase()).saveTopic(authorName, content, requestId);
 	},
+	async getDatabaseGeneration() {
+		return (await getDatabase()).getDatabaseGeneration();
+	},
 	async getTopics() {
 		return (await getDatabase()).getTopics();
 	},

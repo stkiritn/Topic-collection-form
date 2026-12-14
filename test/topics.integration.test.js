@@ -82,6 +82,10 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 	assert.equal(login.headers.get('location'), '/display');
 	const sessionCookie = login.headers.get('set-cookie')?.split(';', 1)[0];
 	assert.ok(sessionCookie);
+	const sessionContextResponse = await fetch(`${baseUrl}/api/session-context`, { headers: { Cookie: sessionCookie } });
+	assert.equal(sessionContextResponse.status, 200);
+	const sessionContext = await sessionContextResponse.json();
+	assert.equal(typeof sessionContext.databaseGeneration, 'string');
 
 	const page = await fetch(`${baseUrl}/display`, { headers: { Cookie: sessionCookie } });
 	assert.equal(page.status, 200);
@@ -116,7 +120,10 @@ test('authenticated users can save, retrieve, and reload shared topics over HTTP
 	const saved = await fetch(`${baseUrl}/api/topics`, {
 		method: 'POST',
 		headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
-		body: JSON.stringify({ authorName: '花子', content: 'おすすめの本', requestId: 'http-test-save-1' })
+		body: JSON.stringify({
+			authorName: '花子', content: 'おすすめの本', requestId: `${sessionContext.databaseGeneration}-http-test-save-1`,
+			databaseGeneration: sessionContext.databaseGeneration
+		})
 	});
 	assert.equal(saved.status, 201);
 	assert.equal((await saved.json()).topic.authorName, '花子');

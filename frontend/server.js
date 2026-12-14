@@ -57,15 +57,21 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/api/session-context', requireAuth, (req, res) => {
-  if (typeof req.session.submissionScope !== 'string') {
-    req.session.submissionScope = crypto.randomUUID();
+app.get('/api/session-context', requireAuth, async (req, res) => {
+  try {
+    if (typeof req.session.submissionScope !== 'string') {
+      req.session.submissionScope = crypto.randomUUID();
+    }
+    const databaseGeneration = await topicStore.getDatabaseGeneration();
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      submissionScope: req.session.submissionScope,
+      topicListUnlocked: req.session.topicListUnlocked === true,
+      databaseGeneration
+    });
+  } catch {
+    res.status(500).json({ error: 'ログイン情報を確認できませんでした。' });
   }
-  res.set('Cache-Control', 'no-store');
-  res.json({
-    submissionScope: req.session.submissionScope,
-    topicListUnlocked: req.session.topicListUnlocked === true
-  });
 });
 
 // 1. 公開フォルダ（index.html, css, js など）の静的配信

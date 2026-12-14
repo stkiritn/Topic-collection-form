@@ -15,6 +15,11 @@ function deferred() {
 }
 
 function response(payload, status = 200) {
+	if (payload && typeof payload === 'object' &&
+		(typeof payload.submissionScope === 'string' || Array.isArray(payload.topics)) &&
+		typeof payload.databaseGeneration !== 'string') {
+		payload = { ...payload, databaseGeneration: 'test-database-generation' };
+	}
 	return { ok: status >= 200 && status < 300, status, json: async () => payload };
 }
 

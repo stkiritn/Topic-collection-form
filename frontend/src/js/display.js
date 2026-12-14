@@ -30,11 +30,11 @@ if (typeof module !== 'undefined' && module.exports) {
 	module.exports = { shuffleTopics };
 }
 
-function createRequestId() {
+function createRequestId(databaseGeneration) {
 	if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
-		return globalThis.crypto.randomUUID();
+		return `${databaseGeneration}-${globalThis.crypto.randomUUID()}`;
 	}
-	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+	return `${databaseGeneration}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 if (typeof document !== 'undefined') {
@@ -68,6 +68,7 @@ if (typeof document !== 'undefined') {
 		let topicsCache = [];
 		let pendingSubmission = null;
 		let sessionScope = '';
+		let databaseGeneration = '';
 		let topicsUnlocked = !topicAccessForm;
 		let successfulUnlocks = 0;
 		let presentationIndex = 0;
@@ -196,14 +197,21 @@ if (typeof document !== 'undefined') {
 				const failures = [];
 				let currentSearchContext = searchContext;
 				let canLoadList = loadList;
+				let databaseGenerationChanged = false;
 				if (recoveryOptions.checkCurrentSession) {
 					canLoadList = false;
 					try {
 						const response = await fetch('/api/session-context', { cache: 'no-store' });
 						const payload = await response.json().catch(() => ({}));
-						if (!response.ok || typeof payload.submissionScope !== 'string' || typeof payload.topicListUnlocked !== 'boolean') {
+						if (!response.ok || typeof payload.submissionScope !== 'string' || typeof payload.topicListUnlocked !== 'boolean' || typeof payload.databaseGeneration !== 'string' || !payload.databaseGeneration) {
 							if (response.status === 401) updateTopicAccessView(false);
 							throw new Error(payload.error || '現在のセッションを確認できませんでした。');
+						}
+						databaseGenerationChanged = Boolean(recoveryOptions.databaseGeneration && recoveryOptions.databaseGeneration !== payload.databaseGeneration);
+						databaseGeneration = payload.databaseGeneration;
+						if (pendingSubmission && pendingSubmission.databaseGeneration !== databaseGeneration) {
+							pendingSubmission = null;
+							persistPendingSubmission();
 						}
 						updateTopicAccessView(payload.topicListUnlocked);
 						canLoadList = payload.topicListUnlocked;
@@ -231,12 +239,16 @@ if (typeof document !== 'undefined') {
 						const results = searchIsCurrent
 							? await searchTopicsByName(authorName, { background: true, expectedSearchId: searchContext.userSearchId })
 							: await searchTopicsByName(authorName);
-						if (!Array.isArray(results)) {
+						if (!results || !Array.isArray(results.topics)) {
 							failures.push('投稿者検索: 検索対象が変更されたため、結果を確認できませんでした。');
 						} else {
 							if (activeSearchName === authorName) currentSearchContext = { userSearchId: latestSearchId };
 							if (recoveryOptions.deletedTopicId !== undefined) {
-								deletionTargetFound = results.some((topic) => String(topic.id) === String(recoveryOptions.deletedTopicId));
+								if (results.databaseGeneration === recoveryOptions.databaseGeneration) {
+									deletionTargetFound = results.topics.some((topic) => String(topic.id) === String(recoveryOptions.deletedTopicId));
+								} else {
+									databaseGenerationChanged = true;
+								}
 							}
 						}
 					} catch (error) {
@@ -245,7 +257,15 @@ if (typeof document !== 'undefined') {
 				}
 				if (failures.length > 0) {
 					const deletionStatus = deletionTargetFound ? '削除対象はまだ検索結果に残っています。' : '';
-					showRefreshAction(element, `${deletionStatus} 更新できませんでした。${failures.join(' ')}`, authorName, successMessage, currentSearchContext, loadList, recoveryOptions);
+					const nextRecoveryOptions = databaseGenerationChanged
+						? { ...recoveryOptions, databaseGeneration, deletedTopicId: undefined }
+						: recoveryOptions;
+					const nextSuccessMessage = databaseGenerationChanged
+						? '現在の検索結果を再確認しました。表示された投稿を確認してから操作してください。'
+						: successMessage;
+					showRefreshAction(element, `${deletionStatus} 更新できませんでした。${failures.join(' ')}`, authorName, nextSuccessMessage, currentSearchContext, loadList, nextRecoveryOptions);
+				} else if (databaseGenerationChanged) {
+					showStatus(element, 'データベースが切り替わりました。新しい検索結果を確認し、操作対象を選び直してください。', 'error');
 				} else if (deletionTargetFound) {
 					showStatus(element, '削除対象はまだ検索結果に残っています。検索結果から削除を再試行してください。', 'error');
 				} else {
@@ -284,6 +304,11 @@ if (typeof document !== 'undefined') {
 					sessionStorage.removeItem(pendingSubmissionStorageKey);
 					return;
 				}
+				if (savedSubmission.databaseGeneration !== databaseGeneration) {
+					sessionStorage.removeItem(pendingSubmissionStorageKey);
+					showStatus(status, 'データベースが切り替わったため、以前の未確定送信は再試行できません。内容を確認して新しい投稿として送信してください。', 'error');
+					return;
+				}
 				if (typeof savedSubmission.authorName !== 'string' || typeof savedSubmission.content !== 'string' || typeof savedSubmission.requestId !== 'string') {
 					sessionStorage.removeItem(pendingSubmissionStorageKey);
 					return;
@@ -305,10 +330,17 @@ if (typeof document !== 'undefined') {
 		const sessionScopeReady = fetch('/api/session-context', { cache: 'no-store' })
 			.then(async (response) => {
 				const payload = await response.json().catch(() => ({}));
-				if (!response.ok || typeof payload.submissionScope !== 'string' || !payload.submissionScope) {
+				if (!response.ok || typeof payload.submissionScope !== 'string' || !payload.submissionScope || typeof payload.databaseGeneration !== 'string' || !payload.databaseGeneration) {
 					throw new Error(payload.error || 'ログイン情報を確認できませんでした。');
 				}
+				const databaseGenerationChanged = Boolean(databaseGeneration && databaseGeneration !== payload.databaseGeneration);
+				databaseGeneration = payload.databaseGeneration;
 				sessionScope = payload.submissionScope;
+				if (databaseGenerationChanged && pendingSubmission && pendingSubmission.databaseGeneration !== databaseGeneration) {
+					pendingSubmission = null;
+					persistPendingSubmission();
+					showStatus(status, 'データベースが切り替わったため、以前の未確定送信は再試行できません。内容を確認して新しい投稿として送信してください。', 'error');
+				}
 				restorePendingSubmission();
 				if (topicAccessForm) {
 					if (successfulUnlocks === unlocksAtContextRequest) updateTopicAccessView(payload.topicListUnlocked === true);
@@ -362,7 +394,7 @@ if (typeof document !== 'undefined') {
 			if (topicPresentation && !topicPresentation.hidden) renderTopicPresentation();
 		}
 
-		function renderDeleteCandidates(topics, authorName, searchId) {
+		function renderDeleteCandidates(topics, authorName, searchId, resultDatabaseGeneration) {
 			deleteTopicList.replaceChildren();
 			const candidates = topics;
 			if (candidates.length === 0) {
@@ -392,7 +424,7 @@ if (typeof document !== 'undefined') {
 						const response = await fetch(`/api/topics/${encodeURIComponent(topic.id)}`, {
 							method: 'DELETE',
 							headers: { 'Content-Type': 'application/json' },
-							body: JSON.stringify({ authorName })
+							body: JSON.stringify({ authorName, databaseGeneration: resultDatabaseGeneration })
 						});
 						deleteResponseReceived = true;
 						const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
@@ -417,7 +449,7 @@ if (typeof document !== 'undefined') {
 									topicsUnlocked ? '削除後の一覧と検索結果を更新しました。' : '削除後の検索結果を更新しました。',
 									{ userSearchId: searchId },
 									topicsUnlocked,
-									{ checkCurrentSession: true, deletedTopicId: topic.id }
+									{ checkCurrentSession: true, deletedTopicId: topic.id, databaseGeneration: resultDatabaseGeneration }
 								);
 							}
 						}
@@ -431,7 +463,7 @@ if (typeof document !== 'undefined') {
 									'削除結果を確認しました。',
 									{ userSearchId: searchId },
 									topicsUnlocked,
-									{ checkCurrentSession: true, deletedTopicId: topic.id }
+									{ checkCurrentSession: true, deletedTopicId: topic.id, databaseGeneration: resultDatabaseGeneration }
 								);
 							} else {
 								showStatus(deleteStatus, error.message || '削除に失敗しました。', 'error');
@@ -492,7 +524,10 @@ if (typeof document !== 'undefined') {
 				if (!isCurrentSearch()) return false;
 				if (!response.ok) throw new Error(payload.error || 'トピックを検索できませんでした。');
 				if (!Array.isArray(payload.topics)) throw new Error('検索結果の形式が正しくありません。');
-				renderDeleteCandidates(payload.topics, authorName, searchId);
+				if (typeof payload.databaseGeneration !== 'string' || !payload.databaseGeneration) {
+					throw new Error('検索結果にデータベース世代情報がありません。');
+				}
+				renderDeleteCandidates(payload.topics, authorName, searchId, payload.databaseGeneration);
 				if (isCurrentSearch()) {
 					if (payload.topics.length === 0) {
 						showStatus(deleteStatus, '該当するトピックはありません。');
@@ -500,7 +535,7 @@ if (typeof document !== 'undefined') {
 						showStatus(deleteStatus, `${payload.topics.length}件のトピックが見つかりました。`, 'success');
 					}
 				}
-				return payload.topics;
+				return { topics: payload.topics, databaseGeneration: payload.databaseGeneration };
 			} catch (error) {
 				if (!isCurrentSearch()) return false;
 				throw error;
@@ -538,7 +573,7 @@ if (typeof document !== 'undefined') {
 				? { authorName: pendingSubmission.authorName, content: pendingSubmission.content }
 				: formSnapshot;
 			if (!pendingSubmission || pendingSubmission.authorName !== submitted.authorName || pendingSubmission.content !== submitted.content) {
-				pendingSubmission = { ...submitted, requestId: createRequestId() };
+				pendingSubmission = { ...submitted, requestId: createRequestId(databaseGeneration), databaseGeneration };
 				persistPendingSubmission();
 			}
 			const request = pendingSubmission;

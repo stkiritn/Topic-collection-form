@@ -67,7 +67,10 @@ test('persists topics across database reopen', { skip: !supportsLocalLibsql }, a
 	const database = await withTemporaryDatabase(t);
 	const controller = createTopicController(database.store);
 	const saveResponse = createResponse();
-	await controller.createTopic({ body: { authorName: 'Hana', content: 'A topic', requestId: 'persist-1' } }, saveResponse);
+	const databaseGeneration = await database.store.getDatabaseGeneration();
+	await controller.createTopic({ body: {
+		authorName: 'Hana', content: 'A topic', requestId: `${databaseGeneration}-persist-1`, databaseGeneration
+	} }, saveResponse);
 	assert.equal(saveResponse.statusCode, 201);
 
 	await database.reopen();
@@ -81,7 +84,11 @@ test('persists topics across database reopen', { skip: !supportsLocalLibsql }, a
 test('replays keyed creates without duplicates or restoring a deleted topic', { skip: !supportsLocalLibsql }, async (t) => {
 	const database = await withTemporaryDatabase(t);
 	const controller = createTopicController(database.store);
-	const payload = { authorName: 'A', content: 'Retry safely', requestId: 'retry-key-1' };
+	const payload = {
+		authorName: 'A', content: 'Retry safely',
+		databaseGeneration: await database.store.getDatabaseGeneration()
+	};
+	payload.requestId = `${payload.databaseGeneration}-retry-key-1`;
 	const firstResponse = createResponse();
 	await controller.createTopic({ body: payload }, firstResponse);
 	assert.equal(firstResponse.statusCode, 201);
@@ -139,6 +146,7 @@ test('rejects invalid submissions and reports database save failures', async () 
 	let saved = false;
 	const controller = createTopicController({
 		saveTopic() { saved = true; },
+		getDatabaseGeneration() { return 'test-generation'; },
 		getTopics() { return []; }
 	});
 	const invalidResponse = createResponse();
@@ -152,10 +160,13 @@ test('rejects invalid submissions and reports database save failures', async () 
 
 	const failingController = createTopicController({
 		saveTopic() { throw new Error('database unavailable'); },
+		getDatabaseGeneration() { return 'test-generation'; },
 		getTopics() { return []; }
 	});
 	const failureResponse = createResponse();
-	await failingController.createTopic({ body: { authorName: 'Hana', content: 'topic', requestId: 'failure-1' } }, failureResponse);
+	await failingController.createTopic({ body: {
+		authorName: 'Hana', content: 'topic', requestId: 'test-generation-failure-1', databaseGeneration: 'test-generation'
+	} }, failureResponse);
 	assert.equal(failureResponse.statusCode, 500);
 });
 
