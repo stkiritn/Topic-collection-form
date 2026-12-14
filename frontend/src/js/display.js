@@ -126,6 +126,8 @@ if (typeof document !== 'undefined') {
 			presentationIndex = Math.max(0, Math.min(presentationIndex, orderedTopics.length - 1));
 			const topic = orderedTopics[presentationIndex];
 			topicPresentationText.textContent = topic.content;
+			topicPresentation.classList.toggle('topic-presentation-medium-text', Array.from(topic.content).length >= 10 && Array.from(topic.content).length <= 50);
+			topicPresentation.classList.toggle('topic-presentation-long-text', Array.from(topic.content).length > 50);
 			topicPresentationAuthor.textContent = `投稿者: ${topic.authorName}`;
 			topicPresentationCount.textContent = `${presentationIndex + 1} / ${orderedTopics.length}`;
 			topicPrevious.disabled = presentationIndex === 0;
