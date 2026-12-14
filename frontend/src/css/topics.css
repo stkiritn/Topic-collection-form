@@ -115,3 +115,7 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
   #topic-presentation-text { font-size: clamp(1.4rem, 5vh, 2.2rem); }
   body.topic-presentation-open #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: 1.5vh; }
 }
+@media (max-width: 1200px) and (pointer: coarse) {
+  #topic-presentation-text { font-size: 60px; }
+  body.topic-presentation-open #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: 40px; }
+}
