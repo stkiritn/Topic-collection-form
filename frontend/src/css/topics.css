@@ -111,7 +111,7 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
     right: max(12px, env(safe-area-inset-right));
   }
 }
-@media (max-width: 800px) and (pointer: coarse) and (orientation: landscape) {
+@media (max-width: 1200px) and (pointer: coarse) and (orientation: landscape) {
   #topic-presentation-text { font-size: clamp(1.4rem, 5vh, 2.2rem); }
   body.topic-presentation-open #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: 1.5vh; }
 }
