@@ -99,7 +99,7 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
   }
   .topic-presentation-content { max-height: calc(100svh - 2 * max(16px, env(safe-area-inset-top))); }
   #topic-presentation-text { font-size: clamp(1.75rem, 8vw, 3rem); }
-  #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: clamp(1.1rem, 5vw, 1.8rem); }
+  body.topic-presentation-open #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: clamp(0.7rem, 3vw, 1.2rem); }
   #topic-presentation-author {
     right: max(16px, env(safe-area-inset-right));
     bottom: max(16px, env(safe-area-inset-bottom));
@@ -113,5 +113,5 @@ main > form[action="/logout"] button:hover { background: #3f514a; }
 }
 @media (max-width: 800px) and (pointer: coarse) and (orientation: landscape) {
   #topic-presentation-text { font-size: clamp(1.4rem, 5vh, 2.2rem); }
-  #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: 2.5vh; }
+  body.topic-presentation-open #topic-presentation.topic-presentation-medium-text #topic-presentation-text { font-size: 1.5vh; }
 }
