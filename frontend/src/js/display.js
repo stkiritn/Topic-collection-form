@@ -67,6 +67,7 @@ if (typeof document !== 'undefined') {
 		let activeSearchName = '';
 		let topicsCache = [];
 		let pendingSubmission = null;
+		let abandonedSubmissionNeedsConfirmation = false;
 		let sessionScope = '';
 		let databaseGeneration = '';
 		let topicsUnlocked = !topicAccessForm;
@@ -77,6 +78,20 @@ if (typeof document !== 'undefined') {
 		function showStatus(element, message, kind = '') {
 			element.textContent = message;
 			element.dataset.kind = kind;
+		}
+
+		function abandonPendingSubmissionForGenerationChange(submission = pendingSubmission) {
+			pendingSubmission = null;
+			persistPendingSubmission();
+			if (submission && typeof submission.authorName === 'string' && typeof submission.content === 'string') {
+				form.elements.authorName.value = submission.authorName;
+				form.elements.content.value = submission.content;
+			}
+			form.elements.authorName.disabled = false;
+			form.elements.content.disabled = false;
+			abandonedSubmissionNeedsConfirmation = true;
+			submitButton.textContent = '新しい投稿として送信';
+			showStatus(status, 'データベースが切り替わったため、以前の送信は再試行できません。入力内容を確認し、新規投稿として送る場合は送信時に確認してください。', 'error');
 		}
 
 		function updateTopicAccessView(unlocked) {
@@ -210,8 +225,7 @@ if (typeof document !== 'undefined') {
 						databaseGenerationChanged = Boolean(recoveryOptions.databaseGeneration && recoveryOptions.databaseGeneration !== payload.databaseGeneration);
 						databaseGeneration = payload.databaseGeneration;
 						if (pendingSubmission && pendingSubmission.databaseGeneration !== databaseGeneration) {
-							pendingSubmission = null;
-							persistPendingSubmission();
+							abandonPendingSubmissionForGenerationChange();
 						}
 						updateTopicAccessView(payload.topicListUnlocked);
 						canLoadList = payload.topicListUnlocked;
@@ -306,7 +320,7 @@ if (typeof document !== 'undefined') {
 				}
 				if (savedSubmission.databaseGeneration !== databaseGeneration) {
 					sessionStorage.removeItem(pendingSubmissionStorageKey);
-					showStatus(status, 'データベースが切り替わったため、以前の未確定送信は再試行できません。内容を確認して新しい投稿として送信してください。', 'error');
+					abandonPendingSubmissionForGenerationChange(savedSubmission);
 					return;
 				}
 				if (typeof savedSubmission.authorName !== 'string' || typeof savedSubmission.content !== 'string' || typeof savedSubmission.requestId !== 'string') {
@@ -337,9 +351,7 @@ if (typeof document !== 'undefined') {
 				databaseGeneration = payload.databaseGeneration;
 				sessionScope = payload.submissionScope;
 				if (databaseGenerationChanged && pendingSubmission && pendingSubmission.databaseGeneration !== databaseGeneration) {
-					pendingSubmission = null;
-					persistPendingSubmission();
-					showStatus(status, 'データベースが切り替わったため、以前の未確定送信は再試行できません。内容を確認して新しい投稿として送信してください。', 'error');
+					abandonPendingSubmissionForGenerationChange();
 				}
 				restorePendingSubmission();
 				if (topicAccessForm) {
@@ -560,6 +572,12 @@ if (typeof document !== 'undefined') {
 		// 投稿保存
 		form.addEventListener('submit', async (event) => {
 			event.preventDefault();
+			if (abandonedSubmissionNeedsConfirmation) {
+				const confirmed = window.confirm('以前の送信結果は新しいデータベースでは確認・再試行できません。以前の投稿が削除済みでも、この内容を新しい投稿として登録する可能性があります。内容を確認し、新規投稿として送信しますか？');
+				if (!confirmed) return;
+				abandonedSubmissionNeedsConfirmation = false;
+				submitButton.textContent = '送信';
+			}
 			showStatus(status, '');
 			submitButton.disabled = true;
 			const authorInput = form.elements.authorName;
